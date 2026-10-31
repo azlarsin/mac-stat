@@ -392,6 +392,29 @@
         }
       }
     },
+    "Cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
+      }
+    },
     "Cannot locate the MacStat executable.": {
       "extractionState": "manual",
       "localizations": {
@@ -438,6 +461,52 @@
         }
       }
     },
+    "Clean Files": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean Files"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理檔案"
+          }
+        }
+      }
+    },
+    "Clean Files…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean Files…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理文件…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理檔案…"
+          }
+        }
+      }
+    },
     "Command line tool installed.": {
       "extractionState": "manual",
       "localizations": {
@@ -457,6 +526,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "命令列工具已安裝。"
+          }
+        }
+      }
+    },
+    "Continue in Terminal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue in Terminal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在终端中继续"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在終端機中繼續"
           }
         }
       }
@@ -944,6 +1036,29 @@
         }
       }
     },
+    "Idle and lid-closed modes follow the AC and battery choices. Display sleep and auto-lock still work.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idle and lid-closed modes follow the AC and battery choices. Display sleep and auto-lock still work."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空闲与合盖防睡眠遵循上述供电选择。屏幕仍可熄灭并自动锁定。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "閒置與闔蓋防睡眠遵循上述供電選擇。螢幕仍可關閉並自動鎖定。"
+          }
+        }
+      }
+    },
     "Install Command Line Tool": {
       "extractionState": "manual",
       "localizations": {
@@ -963,6 +1078,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "安裝命令列工具"
+          }
+        }
+      }
+    },
+    "Keep Awake While Idle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Awake While Idle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空闲时保持唤醒"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "閒置時保持喚醒"
           }
         }
       }
@@ -1243,6 +1381,52 @@
         }
       }
     },
+    "Mole License": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole License"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole 许可证"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole 授權條款"
+          }
+        }
+      }
+    },
+    "Mole will remove cleanup candidates. Review the scan report first, then follow Mole's prompts in Terminal. System cleanup may require your administrator password.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole will remove cleanup candidates. Review the scan report first, then follow Mole's prompts in Terminal. System cleanup may require your administrator password."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole 将删除可清理的文件。请先查看扫描报告，再按终端中的提示操作。系统清理可能需要管理员密码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole 將刪除可清理的檔案。請先查看掃描報告，再按終端機中的提示操作。系統清理可能需要管理員密碼。"
+          }
+        }
+      }
+    },
     "Move app to /Applications to enable": {
       "extractionState": "manual",
       "localizations": {
@@ -1450,6 +1634,52 @@
         }
       }
     },
+    "Powered by Mole": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Powered by Mole"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 Mole 提供清理功能"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 Mole 提供清理功能"
+          }
+        }
+      }
+    },
+    "Preview caches, logs, and leftovers with Mole. Cleanup opens in Terminal so you can follow its prompts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview caches, logs, and leftovers with Mole. Cleanup opens in Terminal so you can follow its prompts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Mole 预览缓存、日志与残留文件。实际清理在终端中进行，请按照提示操作。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Mole 預覽快取、日誌與殘留檔案。實際清理在終端機中進行，請按照提示操作。"
+          }
+        }
+      }
+    },
     "Quit MacStat": {
       "extractionState": "manual",
       "localizations": {
@@ -1519,6 +1749,29 @@
         }
       }
     },
+    "Run Mole cleanup?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run Mole cleanup?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行 Mole 清理？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行 Mole 清理？"
+          }
+        }
+      }
+    },
     "Run ~/.local/bin/mac-stat in Terminal or over SSH.": {
       "extractionState": "manual",
       "localizations": {
@@ -1561,6 +1814,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "儲存並關閉"
+          }
+        }
+      }
+    },
+    "Scan Files": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan Files"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掃描檔案"
+          }
+        }
+      }
+    },
+    "Scan to see what Mole can clean. Nothing is deleted during a scan.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan to see what Mole can clean. Nothing is deleted during a scan."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描以查看 Mole 可清理的内容。扫描不会删除文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掃描以查看 Mole 可清理的內容。掃描不會刪除檔案。"
           }
         }
       }
@@ -1634,6 +1933,29 @@
         }
       }
     },
+    "Show Detailed Report": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Detailed Report"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看详细报告"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看詳細報告"
+          }
+        }
+      }
+    },
     "Speed Limit": {
       "extractionState": "manual",
       "localizations": {
@@ -1657,6 +1979,29 @@
         }
       }
     },
+    "Stop Scan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Scan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止扫描"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止掃描"
+          }
+        }
+      }
+    },
     "TEMPERATURE": {
       "extractionState": "manual",
       "localizations": {
@@ -1676,6 +2021,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "溫度"
+          }
+        }
+      }
+    },
+    "The bundled Mole cleanup tool is missing. Reinstall MacStat.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The bundled Mole cleanup tool is missing. Reinstall MacStat."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置 Mole 清理工具缺失，请重新安装 MacStat。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內建 Mole 清理工具遺失，請重新安裝 MacStat。"
+          }
+        }
+      }
+    },
+    "The scan did not finish. Review the output and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The scan did not finish. Review the output and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描未完成，请查看输出后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掃描未完成，請查看輸出後重試。"
           }
         }
       }

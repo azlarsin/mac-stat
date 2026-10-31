@@ -140,7 +140,22 @@ private let kDefaultMenuBarEnabled: Set<MenuBarItem> = [.cpuTemp, .cpuThrottle]
 
 class AppSettings: ObservableObject {
     static let shared = AppSettings()
+    static let boolKeys: [String: ReferenceWritableKeyPath<AppSettings, Bool>] = [
+        "keepAwakeOnACPower": \.keepAwakeOnACPower,
+        "keepAwakeOnBattery": \.keepAwakeOnBattery,
+        "keepAwakeWhenIdle": \.keepAwakeWhenIdle,
+        "keepAwakeWithLidClosed": \.keepAwakeWithLidClosed,
+        "launchAtLogin": \.launchAtLogin,
+        "showCPUTemp": \.showCPUTemp, "showGPUTemp": \.showGPUTemp,
+        "showBatteryTemp": \.showBatteryTemp, "showCPUUsage": \.showCPUUsage,
+        "showThrottle": \.showThrottle, "showMemory": \.showMemory,
+        "showNetwork": \.showNetwork, "showDisk": \.showDisk,
+        "showDiskIO": \.showDiskIO, "showFan": \.showFan,
+        "showBattery": \.showBattery, "showBatteryChargeRate": \.showBatteryChargeRate,
+    ]
     private let defaults: UserDefaults
+    private let persistsChanges: Bool
+    private var applyingDraft = false
     // Tests can use isolated preferences without changing the Mac's power policy.
     let managesSystemServices: Bool
     private(set) var launchAtLoginError: Error?
@@ -194,6 +209,13 @@ class AppSettings: ObservableObject {
         }
     }
 
+    @Published var keepAwakeWhenIdle: Bool = true {
+        didSet {
+            saveBool("keepAwakeWhenIdle", keepAwakeWhenIdle)
+            applyKeepAwake()
+        }
+    }
+
     @Published var keepAwakeWithLidClosed: Bool = false {
         didSet {
             // The old similarly named key only enabled caffeinate on AC power.
@@ -208,9 +230,11 @@ class AppSettings: ObservableObject {
     private var caffeinateProcess: Process?
     private var powerSourceRunLoopSource: CFRunLoopSource?
 
-    init(defaults: UserDefaults = .standard, managesSystemServices: Bool = true) {
+    init(defaults: UserDefaults = .standard, managesSystemServices: Bool = true,
+         persistsChanges: Bool = true) {
         self.defaults = defaults
         self.managesSystemServices = managesSystemServices
+        self.persistsChanges = persistsChanges
         func b(_ key: String, _ def: Bool) -> Bool {
             defaults.object(forKey: key) == nil ? def : defaults.bool(forKey: key)
         }
@@ -255,6 +279,7 @@ class AppSettings: ObservableObject {
         _keepAwakeOnBattery = Published(
             initialValue: b("keepAwakeOnBattery", false)
         )
+        _keepAwakeWhenIdle = Published(initialValue: b("keepAwakeWhenIdle", true))
         _keepAwakeWithLidClosed = Published(
             initialValue: b("keepAwakeWhenLidClosed", false)
         )
@@ -281,6 +306,7 @@ class AppSettings: ObservableObject {
     }
 
     private func applyLaunchAtLogin(_ enable: Bool) {
+        guard !applyingDraft else { return }
         launchAtLoginError = nil
         guard managesSystemServices else { return }
         guard #available(macOS 13.0, *) else { return }
@@ -311,7 +337,7 @@ class AppSettings: ObservableObject {
     }
 
     private func applyKeepAwake() {
-        guard managesSystemServices else { return }
+        guard managesSystemServices, !applyingDraft else { return }
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let powerSource = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue()
         else {
@@ -328,10 +354,13 @@ class AppSettings: ObservableObject {
             return
         }
 
-        // -s only works on AC; -i prevents idle sleep on battery as well.
-        let arguments = [onBattery ? "-i" : "-s",
-                         "-w", String(ProcessInfo.processInfo.processIdentifier)]
         applyLidClosedKeepAwake(keepAwakeWithLidClosed)
+        guard let arguments = Self.caffeinateArguments(onBattery: onBattery,
+                                                       preventIdleSleep: keepAwakeWhenIdle,
+                                                       pid: ProcessInfo.processInfo.processIdentifier) else {
+            stopCaffeinateProcess()
+            return
+        }
         guard caffeinateProcess?.isRunning != true || caffeinateProcess?.arguments != arguments
         else { return }
 
@@ -356,6 +385,42 @@ class AppSettings: ObservableObject {
                 guard self.caffeinateProcess == nil else { return }
                 self.disableKeepAwake(onBattery: onBattery)
             }
+        }
+    }
+
+    static func caffeinateArguments(onBattery: Bool, preventIdleSleep: Bool, pid: Int32) -> [String]? {
+        // -s permits Dark Wake; -i also prevents idle sleep notifications that
+        // make ordinary apps such as Qsync pause. Neither keeps the display on.
+        if onBattery && !preventIdleSleep { return nil }
+        let flags = onBattery ? "-i" : (preventIdleSleep ? "-is" : "-s")
+        return [flags, "-w", String(pid)]
+    }
+
+    func makeDraft() -> AppSettings {
+        let draft = AppSettings(defaults: defaults, managesSystemServices: false, persistsChanges: false)
+        for path in Self.boolKeys.values { draft[keyPath: path] = self[keyPath: path] }
+        draft.menuBarOrder = menuBarOrder
+        draft.menuBarEnabled = menuBarEnabled
+        draft.popoverOrder = popoverOrder
+        draft.keepAwakeError = keepAwakeError
+        return draft
+    }
+
+    func applyChanges(from draft: AppSettings, comparedTo original: AppSettings) {
+        let oldPower = [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed]
+        let oldLogin = launchAtLogin
+        applyingDraft = true
+        // Only commit edited fields, preserving CLI changes made while the panel was open.
+        for path in Self.boolKeys.values where draft[keyPath: path] != original[keyPath: path] {
+            self[keyPath: path] = draft[keyPath: path]
+        }
+        if draft.menuBarOrder != original.menuBarOrder { menuBarOrder = draft.menuBarOrder }
+        if draft.menuBarEnabled != original.menuBarEnabled { menuBarEnabled = draft.menuBarEnabled }
+        if draft.popoverOrder != original.popoverOrder { popoverOrder = draft.popoverOrder }
+        applyingDraft = false
+        if oldLogin != launchAtLogin { applyLaunchAtLogin(launchAtLogin) }
+        if oldPower != [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed] {
+            applyKeepAwake()
         }
     }
 
@@ -475,19 +540,23 @@ class AppSettings: ObservableObject {
     }
 
     private func savePopoverOrder() {
+        guard persistsChanges else { return }
         defaults.set(popoverOrder.map(\.rawValue), forKey: kPopoverOrderKey)
     }
 
     private func saveMenuBarOrder() {
+        guard persistsChanges else { return }
         defaults.set(menuBarOrder.map(\.rawValue), forKey: kMenuBarOrderKey)
     }
 
     private func saveMenuBarEnabled() {
+        guard persistsChanges else { return }
         let enabled = menuBarOrder.filter { menuBarEnabled.contains($0) }
         defaults.set(enabled.map(\.rawValue), forKey: kMenuBarEnabledKey)
     }
 
     private func saveBool(_ key: String, _ value: Bool) {
+        guard persistsChanges else { return }
         defaults.set(value, forKey: key)
     }
 
@@ -516,8 +585,22 @@ class AppSettings: ObservableObject {
     }
 }
 
+final class SettingsEditSession {
+    let original: AppSettings
+    let draft: AppSettings
+
+    init(settings: AppSettings) {
+        original = settings.makeDraft()
+        draft = settings.makeDraft()
+    }
+
+    func save(to settings: AppSettings) {
+        settings.applyChanges(from: draft, comparedTo: original)
+    }
+}
+
 struct SettingsView: View {
-    @ObservedObject var s = AppSettings.shared
+    @ObservedObject var s: AppSettings
     @EnvironmentObject var model: StatsModel
     @State private var draggingPopoverItem: PopoverItem?
     @State private var draggingMenuBarItem: MenuBarItem?
@@ -647,9 +730,11 @@ struct SettingsView: View {
                 .padding(.horizontal, 0)
             toggle("Keep Awake on Battery", $s.keepAwakeOnBattery)
                 .padding(.horizontal, 0)
+            toggle("Keep Awake While Idle", $s.keepAwakeWhenIdle)
+                .padding(.horizontal, 0)
             toggle("Keep Awake with Lid Closed", $s.keepAwakeWithLidClosed)
                 .padding(.horizontal, 0)
-            Text("Lid-closed mode follows the AC and battery choices. Screen saver and auto-lock still work.")
+            Text("Idle and lid-closed modes follow the AC and battery choices. Display sleep and auto-lock still work.")
                 .font(.system(size: 9))
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)

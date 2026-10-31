@@ -7,6 +7,8 @@ extension Notification.Name {
     static let macStatClosePopover  = Notification.Name("com.azlar.macstat.closePopover")
     static let macStatOpenSettings  = Notification.Name("com.azlar.macstat.openSettings")
     static let macStatShowStats     = Notification.Name("com.azlar.macstat.showStats")
+    static let macStatRequestSettings = Notification.Name("com.azlar.macstat.requestSettings")
+    static let macStatOpenCleanup = Notification.Name("com.azlar.macstat.openCleanup")
 }
 
 @main
@@ -36,16 +38,26 @@ struct MacStatApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     var body: some Scene {
         Settings { EmptyView() }
+            .commands {
+                CommandGroup(replacing: .appSettings) {
+                    Button("Settings") {
+                        NotificationCenter.default.post(name: .macStatRequestSettings, object: nil)
+                    }
+                    .keyboardShortcut(",", modifiers: .command)
+                }
+            }
     }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     var statusItem: NSStatusItem?
     var popover: NSPopover?
     var model = StatsModel()
     private var cancellables = Set<AnyCancellable>()
     private var hostingController: NSHostingController<AnyView>?
     private var aboutWindow: NSWindow?
+    private var cleanupWindow: NSWindow?
+    private let cleaner = MoleCleaner()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -85,11 +97,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             name: .macStatClosePopover,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(openSettings),
+            name: .macStatRequestSettings,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(openCleanup), name: .macStatOpenCleanup, object: nil
+        )
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         MacStatEntryPoint.controlServer.stop()
         AppSettings.shared.stopKeepAwakeProcess()
+        cleaner.cancel()
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -189,7 +211,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         menu.addItem(withTitle: String(localized: "About MacStat"), action: #selector(showAbout), keyEquivalent: "")
             .target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: String(localized: "Settings"), action: #selector(openSettings), keyEquivalent: "")
+        menu.addItem(withTitle: String(localized: "Clean Files…"), action: #selector(openCleanup), keyEquivalent: "")
+            .target = self
+        menu.addItem(withTitle: String(localized: "Settings"), action: #selector(openSettings), keyEquivalent: ",")
             .target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Quit MacStat"), action: #selector(quitApp), keyEquivalent: "q")
@@ -233,9 +257,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func openSettings() {
         guard let pop = popover else { return }
-        if pop.isShown { pop.performClose(nil) }
-        showPopover()
+        if !pop.isShown { showPopover() }
         NotificationCenter.default.post(name: .macStatOpenSettings, object: nil)
+    }
+
+    @objc private func openCleanup() {
+        popover?.performClose(nil)
+        if cleanupWindow == nil {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered, defer: false
+            )
+            window.title = String(localized: "Clean Files")
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.contentView = NSHostingView(rootView: MoleCleanerView(cleaner: cleaner))
+            window.center()
+            cleanupWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        cleanupWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let window = notification.object as? NSWindow, window === cleanupWindow {
+            cleaner.cancel()
+        }
     }
 
     @objc private func quitApp() {

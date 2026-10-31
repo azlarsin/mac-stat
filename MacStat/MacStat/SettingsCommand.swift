@@ -2,24 +2,7 @@ import Foundation
 import ServiceManagement
 
 enum SettingsCommand {
-    static let boolKeys: [String: ReferenceWritableKeyPath<AppSettings, Bool>] = [
-        "keepAwakeOnACPower": \.keepAwakeOnACPower,
-        "keepAwakeOnBattery": \.keepAwakeOnBattery,
-        "keepAwakeWithLidClosed": \.keepAwakeWithLidClosed,
-        "launchAtLogin": \.launchAtLogin,
-        "showCPUTemp": \.showCPUTemp,
-        "showGPUTemp": \.showGPUTemp,
-        "showBatteryTemp": \.showBatteryTemp,
-        "showCPUUsage": \.showCPUUsage,
-        "showThrottle": \.showThrottle,
-        "showMemory": \.showMemory,
-        "showNetwork": \.showNetwork,
-        "showDisk": \.showDisk,
-        "showDiskIO": \.showDiskIO,
-        "showFan": \.showFan,
-        "showBattery": \.showBattery,
-        "showBatteryChargeRate": \.showBatteryChargeRate,
-    ]
+    static let boolKeys = AppSettings.boolKeys
 
     static var keys: [String] {
         (Array(boolKeys.keys) + ["menuBarEnabled", "menuBarOrder", "popoverOrder", "keepAwakeError"]).sorted()

@@ -35,6 +35,41 @@ enum SettingsCLITests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = AppSettings(defaults: defaults, managesSystemServices: false)
+        let beforeEditing = SettingsCommand.snapshot(settings)
+        let beforeDefaults = defaults.persistentDomain(forName: suite) ?? [:]
+        let edit = SettingsEditSession(settings: settings)
+        edit.draft.keepAwakeOnACPower = true
+        edit.draft.keepAwakeWhenIdle = false
+        edit.draft.launchAtLogin = true
+        edit.draft.showMemory = false
+        edit.draft.setAllMenuBar(MenuBarItem.allCases, enabled: true)
+        edit.draft.popoverOrder.reverse()
+        precondition(SettingsCommand.snapshot(settings) == beforeEditing,
+                     "Editing settings must not change live behavior before Save & Close")
+        precondition(NSDictionary(dictionary: defaults.persistentDomain(forName: suite) ?? [:])
+                     .isEqual(to: beforeDefaults), "Editing must not persist draft preferences")
+        let discarded = SettingsEditSession(settings: settings)
+        precondition(SettingsCommand.snapshot(discarded.draft) == beforeEditing,
+                     "Reopening without saving must discard edits")
+        settings.showNetwork = false // A concurrent CLI change to an untouched field.
+        edit.save(to: settings)
+        precondition(settings.keepAwakeOnACPower && !settings.keepAwakeWhenIdle && settings.launchAtLogin)
+        precondition(!settings.showMemory && !settings.showNetwork,
+                     "Saving must preserve unrelated CLI changes")
+        precondition(settings.menuBarEnabled == Set(MenuBarItem.allCases))
+        precondition(settings.popoverOrder == edit.draft.popoverOrder)
+        // Login-item registration is external system state, disabled in this test.
+        settings.launchAtLogin = false
+        let afterSave = AppSettings(defaults: defaults, managesSystemServices: false)
+        precondition(SettingsCommand.snapshot(afterSave) == SettingsCommand.snapshot(settings),
+                     "Confirmed settings must survive restart")
+        precondition(AppSettings.caffeinateArguments(onBattery: false, preventIdleSleep: true, pid: 42)
+                     == ["-is", "-w", "42"], "Idle mode on AC must prevent idle sleep as well as full sleep")
+        precondition(AppSettings.caffeinateArguments(onBattery: false, preventIdleSleep: false, pid: 42)
+                     == ["-s", "-w", "42"])
+        precondition(AppSettings.caffeinateArguments(onBattery: true, preventIdleSleep: true, pid: 42)
+                     == ["-i", "-w", "42"])
+        precondition(AppSettings.caffeinateArguments(onBattery: true, preventIdleSleep: false, pid: 42) == nil)
         var notifications = 0
         let observation = settings.objectWillChange.sink { notifications += 1 }
         defer { observation.cancel() }
@@ -45,6 +80,7 @@ enum SettingsCLITests {
 
         precondition(set("keepAwakeOnACPower", "on").settings["keepAwakeOnACPower"] == .bool(true))
         precondition(set("keepAwakeOnBattery", "1").settings["keepAwakeOnBattery"] == .bool(true))
+        precondition(set("keepAwakeWhenIdle", "on").settings["keepAwakeWhenIdle"] == .bool(true))
         precondition(set("keepAwakeWithLidClosed", "true").settings["keepAwakeWithLidClosed"] == .bool(true))
         precondition(defaults.bool(forKey: "keepAwakeWhenLidClosed"), "Must use the current lid-mode persistence key")
         precondition(set("showMemory", "off").settings["showMemory"] == .bool(false))
@@ -134,7 +170,7 @@ enum SettingsCLITests {
         precondition(completion.result().0, "CLI socket integration timed out")
         if let error = completion.result().1 { throw error }
         precondition(settings.showMemory)
-        print("Passed: CLI parsing, live notifications, persistence, validation, socket ownership, duplicate instance, process output and exit codes")
+        print("Passed: deferred settings, save/discard, concurrent CLI edits, idle sleep flags, CLI persistence, validation and socket integration")
     }
 
     private static func child(_ arguments: [String], directory: String) throws -> (Int32, String, String) {

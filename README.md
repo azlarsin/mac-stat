@@ -28,13 +28,31 @@ Pick exactly what appears in your menubar and popover — everything is toggleab
 | **Disk** | Free space · Read / write speed |
 | **Battery** | Charge % · Charging speed (W) |
 
-Settings include three persistent Keep Awake checkboxes:
+Settings include four persistent Keep Awake checkboxes:
 
 - **Keep Awake on AC Power** — prevent system sleep while plugged in.
 - **Keep Awake on Battery** — prevent idle system sleep on battery (off by default).
+- **Keep Awake While Idle** — prevent idle sleep on the selected power sources (on by default). On AC power this adds `caffeinate -i` alongside `-s`, keeping apps such as Qsync running after the display turns off.
 - **Keep Awake with Lid Closed** — also prevent lid-close sleep on the selected power sources (off by default). For example, select AC Power and Lid Closed to keep running with the lid closed only while plugged in; also select Battery to allow it when unplugged.
 
 The display can still turn off. Lid-closed mode uses IOKit's undocumented `kPMSetClamshellSleepState` interface ([Apple's implementation](https://github.com/apple-oss-distributions/xnu/blob/main/iokit/Kernel/RootDomainUserClient.cpp)), without administrator privileges or changing `pmset` preferences. A helper restores lid-close sleep when the option is disabled or MacStat exits, including an unexpected exit of the main app. If macOS rejects the interface, MacStat unchecks the lid option and shows an error. Physical lid behavior may vary with hardware and macOS versions.
+
+Settings changes are staged until **Save & Close**, including visibility, ordering,
+Keep Awake, and Launch at Login. Closing the panel or returning to stats discards
+unsaved edits. Press **⌘,** while MacStat is active to open this same settings panel.
+
+## File cleanup with Mole
+
+Click the cleanup button in the popover or **Clean Files…** in the menu bar context
+menu. **Scan Files** runs a read-only preview using the bundled open-source
+[Mole](https://github.com/tw93/Mole) cleanup engine. Review the output and detailed
+report, then choose **Clean Files…** and confirm to continue with Mole's interactive
+cleanup in Terminal. System-level cleanup may request an administrator password.
+Opening the cleanup window or scanning does not delete files.
+
+Mole's shell source is bundled unchanged under GPL-3.0 with its license, upstream
+revision, and attribution in `MacStat/MacStat/Mole/`. No separate Mole installation
+is required. The Go disk analyzer and status tool are not included.
 
 The interface follows your macOS language preference and supports English, Simplified Chinese, and Traditional Chinese.
 
@@ -82,6 +100,7 @@ mac-stat settings list
 mac-stat settings get keepAwakeOnACPower
 mac-stat settings set keepAwakeOnACPower on
 mac-stat settings set keepAwakeOnBattery off
+mac-stat settings set keepAwakeWhenIdle on
 mac-stat settings set keepAwakeWithLidClosed on
 mac-stat settings list --json
 
@@ -96,7 +115,9 @@ start it with `open -a MacStat`. The desktop can stay locked while commands run.
 Use `~/.local/bin/mac-stat` over SSH so the remote shell does not need a `PATH`
 change. The CLI connects through a local socket; it works
 over SSH without opening a network port or requiring `sudo`. Changes take effect
-through the same settings logic as the UI and are saved for future launches.
+through the same settings logic as confirmed UI changes and are saved for future
+launches. An explicit CLI `settings set` applies immediately; pending panel edits
+remain separate and saving them preserves CLI changes to untouched fields.
 The CLI exits with `0` on success and `1` on failure, with errors on stderr.
 `--json` returns an object mapping setting names to boolean, array, or string values.
 
@@ -104,7 +125,7 @@ Boolean values accept `true`/`false`, `on`/`off`, or `1`/`0`. Available settings
 
 | Keys | Values |
 |---|---|
-| `keepAwakeOnACPower`, `keepAwakeOnBattery`, `keepAwakeWithLidClosed` | Boolean; power source choices still govern whether Keep Awake is active |
+| `keepAwakeOnACPower`, `keepAwakeOnBattery`, `keepAwakeWhenIdle`, `keepAwakeWithLidClosed` | Boolean; power source choices still govern whether Keep Awake is active |
 | `launchAtLogin` | Boolean; macOS may require approval in System Settings → General → Login Items |
 | `showCPUTemp`, `showGPUTemp`, `showBatteryTemp`, `showCPUUsage`, `showThrottle`, `showMemory`, `showFan`, `showNetwork`, `showDisk`, `showDiskIO`, `showBattery`, `showBatteryChargeRate` | Boolean; controls popover visibility |
 | `menuBarEnabled` | Comma-separated item IDs, `all`, or `none` |

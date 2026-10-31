@@ -11,6 +11,7 @@ enum MacStatCLI {
     Examples:
       mac-stat settings set keepAwakeOnACPower on
       mac-stat settings set keepAwakeOnBattery off
+      mac-stat settings set keepAwakeWhenIdle on
       mac-stat settings set keepAwakeWithLidClosed on
       mac-stat settings set menuBarEnabled cpuTemp,cpuThrottle,batteryPct
       mac-stat settings set menuBarOrder batteryPct,cpuTemp

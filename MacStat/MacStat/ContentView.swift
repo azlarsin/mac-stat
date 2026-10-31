@@ -3,12 +3,16 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject var model: StatsModel
     @ObservedObject var settings = AppSettings.shared
-    @State private var showSettings = false
+    @State private var editSession: SettingsEditSession?
+    private var showSettings: Bool { editSession != nil }
 
     var body: some View {
         VStack(spacing: 0) {
-            if showSettings {
-                SettingsView()
+            if let editSession {
+                ScrollView {
+                    SettingsView(s: editSession.draft)
+                }
+                .frame(maxHeight: 680)
             } else {
                 mainContent
             }
@@ -16,15 +20,14 @@ struct ContentView: View {
             bottomBar
         }
         .frame(width: 240)
-        .onAppear { showSettings = false }
         .onReceive(NotificationCenter.default.publisher(for: .macStatOpenSettings)) { _ in
-            showSettings = true
+            if editSession == nil { editSession = SettingsEditSession(settings: settings) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 NotificationCenter.default.post(name: .macStatResizePopover, object: nil)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .macStatShowStats)) { _ in
-            showSettings = false
+            editSession = nil
         }
     }
 
@@ -74,6 +77,7 @@ struct ContentView: View {
         HStack {
             if showSettings {
                 Button("Save & Close") {
+                    editSession?.save(to: settings)
                     NotificationCenter.default.post(name: .macStatClosePopover, object: nil)
                 }
                 .buttonStyle(.plain)
@@ -87,8 +91,18 @@ struct ContentView: View {
 
             Spacer()
 
+            Button {
+                NotificationCenter.default.post(name: .macStatOpenCleanup, object: nil)
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Clean Files")
+
             Button(action: {
-                showSettings.toggle()
+                editSession = showSettings ? nil : SettingsEditSession(settings: settings)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                     NotificationCenter.default.post(name: .macStatResizePopover, object: nil)
                 }
