@@ -35,13 +35,14 @@ while the stats panel is open. Opening Settings stops the extra sampling.
 |---|---|---|
 | CPU usage, memory, network, disk throughput, fan speed | Every 5 seconds (aligned) | Every 2 seconds |
 | Temperatures and charging power | Every 5 seconds (charging power skipped on battery) | Every 5 seconds |
-| Battery level | Every 30 seconds | Every 5 seconds |
+| Battery level | Every 30 seconds (plus power-source changes) | Every 5 seconds |
 | Thermal state, CPU limits and Low Power Mode | On system notifications | On system notifications |
 | Free disk space | Every 60 seconds | Every 60 seconds |
 
 On battery or in Low Power Mode, closed-panel sampling doubles to a 10-second
 aligned grid. Menu bar items are only redrawn when their content or appearance
-changes.
+changes. When no menu bar items are enabled (`menuBarEnabled none`), MacStat
+runs no periodic sampling timers while the popover is closed.
 
 Disk space shows free filesystem blocks and excludes reclaimable caches.
 Throughput comes from system counters. A dash appears while MacStat gathers the
@@ -87,7 +88,7 @@ The interface follows your macOS language preference and supports English, Simpl
 
 ## Install
 
-1. Download `MacStat.dmg` from [Releases](https://github.com/azlarsin/mac-stat/releases)
+1. Download the latest `MacStat-<version>.dmg` from [Releases](https://github.com/azlarsin/mac-stat/releases)
 2. Open the DMG and drag **MacStat** to `/Applications`
 3. Launch — it lives quietly in your menubar
 
@@ -117,6 +118,7 @@ Reinstalling updates MacStat's own launcher; an unrelated existing `mac-stat`
 command is left untouched and an error is shown.
 
 ```bash
+mac-stat --version
 mac-stat awake status [--json]
 mac-stat awake on [--lid] [--idle] [--battery] [--json]
 mac-stat awake off [--json]
@@ -130,7 +132,7 @@ mac-stat settings set keepAwakeWithLidClosed on
 mac-stat settings list --json
 
 # From another machine; use the same account that runs MacStat.
-ssh your-mac '~/.local/bin/mac-stat awake on'
+ssh your-mac '~/.local/bin/mac-stat awake on --lid --idle'
 ssh your-mac '~/.local/bin/mac-stat awake off'
 ssh your-mac '~/.local/bin/mac-stat awake status --json'
 ```
@@ -138,8 +140,14 @@ ssh your-mac '~/.local/bin/mac-stat awake status --json'
 `mac-stat awake on` enables AC Keep Awake (plus optional `--lid`, `--idle`, and
 `--battery` flags) and launches MacStat in the background if it is not running.
 `mac-stat awake off` disables AC and battery Keep Awake while preserving your
-other Keep Awake preferences (`keepAwakeWhenIdle` and `keepAwakeWithLidClosed`). `mac-stat awake status` reports the current power source,
-active assertions, saved settings, and `keepAwakeError`.
+other Keep Awake preferences (`keepAwakeWhenIdle` and `keepAwakeWithLidClosed`).
+`mac-stat awake status` reports `powerSource` (`ac` / `battery`), `active`,
+`caffeinateActive`, `lidActive`, the four saved Keep Awake preferences, and
+`keepAwakeError`.
+
+For low-overhead remote or headless Macs, pair `mac-stat awake on` / `off` with
+`mac-stat settings set menuBarEnabled none` so no periodic sampling runs while
+the popover is closed.
 
 MacStat must be running in that user's logged-in desktop session (or launched
 automatically by `awake on`). If necessary, start it with `open -g -a MacStat`. The desktop can stay locked while commands run.
