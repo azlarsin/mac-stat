@@ -553,29 +553,6 @@
         }
       }
     },
-    "Could not keep T3 Code awake.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not keep T3 Code awake."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法为 T3 Code 任务保持唤醒。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無法為 T3 Code 任務保持喚醒。"
-          }
-        }
-      }
-    },
     "Couldn't enable lid-closed mode on this Mac.": {
       "extractionState": "manual",
       "localizations": {
@@ -1055,6 +1032,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "GPU 溫度"
+          }
+        }
+      }
+    },
+    "Idle and lid-closed modes follow the AC and battery choices. Display sleep and auto-lock still work.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idle and lid-closed modes follow the AC and battery choices. Display sleep and auto-lock still work."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空闲与合盖防睡眠遵循上述供电选择。屏幕仍可熄灭并自动锁定。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "閒置與闔蓋防睡眠遵循上述供電選擇。螢幕仍可關閉並自動鎖定。"
           }
         }
       }
@@ -1998,52 +1998,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止掃描"
-          }
-        }
-      }
-    },
-    "T3 Tasks on AC Power": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "T3 Tasks on AC Power"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "接电时为 T3 任务保活"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "接電時讓 T3 任務保持喚醒"
-          }
-        }
-      }
-    },
-    "T3 uses its own keep-awake setting. For tasks only, leave both always-on power options off. Lid mode also applies to T3.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "T3 uses its own keep-awake setting. For tasks only, leave both always-on power options off. Lid mode also applies to T3."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "需开启 T3 自带的任务保活。仅任务期间保活时，关闭接电和电池常驻选项。合盖选项也适用于 T3。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "需開啟 T3 內建的任務保活。僅在任務期間保活時，關閉接電和電池常駐選項。闔蓋選項也適用於 T3。"
           }
         }
       }

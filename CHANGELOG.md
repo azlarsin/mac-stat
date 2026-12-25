@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.9] — 2026-12-25
+
+- Removed the T3-specific Keep Awake setting and monitor (`keepAwakeForT3OnAC` / `t3KeepAwakeActive`).
+
 ## [1.8] — 2026-12-25
 
 - Added `mac-stat awake status|on|off` quick commands for remote Keep Awake control, with optional `--lid`/`--idle`/`--battery` flags and background auto-launch on `awake on`.

@@ -149,7 +149,6 @@ class AppSettings: ObservableObject {
     static let boolKeys: [String: ReferenceWritableKeyPath<AppSettings, Bool>] = [
         "keepAwakeOnACPower": \.keepAwakeOnACPower,
         "keepAwakeOnBattery": \.keepAwakeOnBattery,
-        "keepAwakeForT3OnAC": \.keepAwakeForT3OnAC,
         "keepAwakeWhenIdle": \.keepAwakeWhenIdle,
         "keepAwakeWithLidClosed": \.keepAwakeWithLidClosed,
         "launchAtLogin": \.launchAtLogin,
@@ -209,16 +208,6 @@ class AppSettings: ObservableObject {
         }
     }
 
-    @Published var keepAwakeForT3OnAC: Bool = false {
-        didSet {
-            saveBool("keepAwakeForT3OnAC", keepAwakeForT3OnAC)
-            applyKeepAwake()
-        }
-    }
-
-    private var t3KeepAwake: T3KeepAwake?
-    var t3KeepAwakeActive: Bool { t3KeepAwake?.active == true }
-
     @Published var keepAwakeOnBattery: Bool = false {
         didSet {
             saveBool("keepAwakeOnBattery", keepAwakeOnBattery)
@@ -251,7 +240,7 @@ class AppSettings: ObservableObject {
     var powerSource: PowerSource { managesSystemServices ? Self.readPowerSource() : .unknown }
     var caffeinateActive: Bool { caffeinateProcess?.isRunning == true }
     var lidKeepAwakeActive: Bool { lidSleepController.isEnabled }
-    var keepAwakeActive: Bool { caffeinateActive || t3KeepAwakeActive }
+    var keepAwakeActive: Bool { caffeinateActive }
 
     static func readPowerSource() -> PowerSource {
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
@@ -306,7 +295,6 @@ class AppSettings: ObservableObject {
         _keepAwakeOnACPower = Published(
             initialValue: b("keepAwakeOnACPower", b("keepAwakeWithLidClosed", false))
         )
-        _keepAwakeForT3OnAC = Published(initialValue: b("keepAwakeForT3OnAC", false))
         _keepAwakeOnBattery = Published(
             initialValue: b("keepAwakeOnBattery", false)
         )
@@ -373,29 +361,14 @@ class AppSettings: ObservableObject {
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let powerSource = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue()
         else {
-            t3KeepAwake = nil
             stopCaffeinateProcess()
             applyLidClosedKeepAwake(false)
             return
         }
 
         let onBattery = powerSource as String != kIOPMACPowerKey
-        if keepAwakeForT3OnAC && !onBattery {
-            if t3KeepAwake == nil {
-                t3KeepAwake = T3KeepAwake { [weak self] in self?.applyKeepAwake() }
-            }
-        } else {
-            t3KeepAwake = nil
-        }
-        let taskError = String(localized: "Could not keep T3 Code awake.")
-        if t3KeepAwake?.failed == true {
-            keepAwakeError = taskError
-        } else if keepAwakeError == taskError {
-            keepAwakeError = nil
-        }
-
         let manual = onBattery ? keepAwakeOnBattery : keepAwakeOnACPower
-        applyLidClosedKeepAwake(keepAwakeWithLidClosed && (manual || t3KeepAwakeActive))
+        applyLidClosedKeepAwake(keepAwakeWithLidClosed && manual)
         guard manual else {
             stopCaffeinateProcess()
             return
@@ -458,17 +431,17 @@ class AppSettings: ObservableObject {
     }
 
     func batchUpdate(_ updates: () -> Void) {
-        let oldPower = [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed, keepAwakeForT3OnAC]
+        let oldPower = [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed]
         applyingDraft = true
         updates()
         applyingDraft = false
-        if oldPower != [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed, keepAwakeForT3OnAC] {
+        if oldPower != [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed] {
             applyKeepAwake()
         }
     }
 
     func applyChanges(from draft: AppSettings, comparedTo original: AppSettings) {
-        let oldPower = [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed, keepAwakeForT3OnAC]
+        let oldPower = [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed]
         let oldLogin = launchAtLogin
         applyingDraft = true
         // Only commit edited fields, preserving CLI changes made while the panel was open.
@@ -480,7 +453,7 @@ class AppSettings: ObservableObject {
         if draft.popoverOrder != original.popoverOrder { popoverOrder = draft.popoverOrder }
         applyingDraft = false
         if oldLogin != launchAtLogin { applyLaunchAtLogin(launchAtLogin) }
-        if oldPower != [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed, keepAwakeForT3OnAC] {
+        if oldPower != [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed] {
             applyKeepAwake()
         }
     }
@@ -508,7 +481,6 @@ class AppSettings: ObservableObject {
     }
 
     func stopKeepAwakeProcess() {
-        t3KeepAwake = nil
         lidSleepController.stop()
         stopCaffeinateProcess()
     }
@@ -789,8 +761,6 @@ struct SettingsView: View {
 
     private var keepAwakeRow: some View {
         VStack(alignment: .leading, spacing: 2) {
-            toggle("T3 Tasks on AC Power", $s.keepAwakeForT3OnAC)
-                .padding(.horizontal, 0)
             toggle("Keep Awake on AC Power", $s.keepAwakeOnACPower)
                 .padding(.horizontal, 0)
             toggle("Keep Awake on Battery", $s.keepAwakeOnBattery)
@@ -799,7 +769,7 @@ struct SettingsView: View {
                 .padding(.horizontal, 0)
             toggle("Keep Awake with Lid Closed", $s.keepAwakeWithLidClosed)
                 .padding(.horizontal, 0)
-            Text("T3 uses its own keep-awake setting. For tasks only, leave both always-on power options off. Lid mode also applies to T3.")
+            Text("Idle and lid-closed modes follow the AC and battery choices. Display sleep and auto-lock still work.")
                 .font(.system(size: 9))
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)

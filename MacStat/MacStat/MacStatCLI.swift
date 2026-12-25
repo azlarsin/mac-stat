@@ -18,7 +18,6 @@ enum MacStatCLI {
       mac-stat awake status --json
       mac-stat settings set keepAwakeOnACPower on
       mac-stat settings set keepAwakeOnBattery off
-      mac-stat settings set keepAwakeForT3OnAC on
       mac-stat settings set keepAwakeWhenIdle on
       mac-stat settings set keepAwakeWithLidClosed on
       mac-stat settings set menuBarEnabled cpuTemp,cpuThrottle,batteryPct
@@ -29,7 +28,7 @@ enum MacStatCLI {
     List values: comma-separated item IDs. menuBarEnabled also accepts all/none.
     Order settings append omitted items; an empty string restores the default order.
     Keys: \(SettingsCommand.keys.joined(separator: ", "))
-    t3KeepAwakeActive and keepAwakeError are read-only.
+    keepAwakeError is read-only.
 
     MacStat must be running as the same user in a logged-in desktop session.
     'awake on' attempts to launch MacStat in the background if it is not running.

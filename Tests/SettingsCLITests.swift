@@ -38,8 +38,6 @@ enum SettingsCLITests {
         let beforeEditing = SettingsCommand.snapshot(settings)
         let beforeDefaults = defaults.persistentDomain(forName: suite) ?? [:]
         let edit = SettingsEditSession(settings: settings)
-        precondition(!settings.keepAwakeForT3OnAC && !settings.t3KeepAwakeActive)
-        edit.draft.keepAwakeForT3OnAC = true
         edit.draft.keepAwakeOnACPower = true
         edit.draft.keepAwakeWhenIdle = false
         edit.draft.launchAtLogin = true
@@ -55,7 +53,6 @@ enum SettingsCLITests {
                      "Reopening without saving must discard edits")
         settings.showNetwork = false // A concurrent CLI change to an untouched field.
         edit.save(to: settings)
-        precondition(settings.keepAwakeForT3OnAC && !settings.t3KeepAwakeActive)
         precondition(settings.keepAwakeOnACPower && !settings.keepAwakeWhenIdle && settings.launchAtLogin)
         precondition(!settings.showMemory && !settings.showNetwork,
                      "Saving must preserve unrelated CLI changes")
@@ -81,7 +78,6 @@ enum SettingsCLITests {
             SettingsCommand.handle(SettingsRequest(action: "set", key: key, value: value), settings: settings)
         }
 
-        precondition(set("keepAwakeForT3OnAC", "off").settings["keepAwakeForT3OnAC"] == .bool(false))
         precondition(set("keepAwakeOnACPower", "on").settings["keepAwakeOnACPower"] == .bool(true))
         precondition(set("keepAwakeOnBattery", "1").settings["keepAwakeOnBattery"] == .bool(true))
         precondition(set("keepAwakeWhenIdle", "on").settings["keepAwakeWhenIdle"] == .bool(true))
@@ -99,7 +95,7 @@ enum SettingsCLITests {
         let saved = SettingsCommand.snapshot(settings)
         for (key, value) in [("showMemory", "maybe"), ("menuBarEnabled", "cpuTemp,typo"),
                              ("menuBarOrder", "cpuTemp,cpuTemp"), ("popoverOrder", "memory,"),
-                             ("unknown", "true"), ("t3KeepAwakeActive", "on"), ("keepAwakeError", "anything")] {
+                             ("unknown", "true"), ("keepAwakeError", "anything")] {
             precondition(set(key, value).error != nil)
             precondition(SettingsCommand.snapshot(settings) == saved, "Invalid requests must not partially change settings")
         }
@@ -130,12 +126,11 @@ enum SettingsCLITests {
             } catch {}
         }
 
-        settings.keepAwakeForT3OnAC = true
         settings.keepAwakeWhenIdle = false
         settings.keepAwakeWithLidClosed = false
         let offReply = SettingsCommand.handle(SettingsRequest(action: "awake-off"), settings: settings)
         precondition(offReply.error == nil && offReply.settings["active"] == .bool(false))
-        precondition(!settings.keepAwakeOnACPower && !settings.keepAwakeOnBattery && settings.keepAwakeForT3OnAC)
+        precondition(!settings.keepAwakeOnACPower && !settings.keepAwakeOnBattery)
         let statusReply = SettingsCommand.handle(SettingsRequest(action: "awake-status"), settings: settings)
         precondition(statusReply.error == nil && statusReply.settings["powerSource"] == .text("unknown"))
         let onPlain = SettingsCommand.handle(SettingsRequest(action: "awake-on"), settings: settings)
@@ -147,7 +142,7 @@ enum SettingsCLITests {
         precondition(badAwake.error != nil)
         let offAfterFlags = SettingsCommand.handle(SettingsRequest(action: "awake-off"), settings: settings)
         precondition(offAfterFlags.error == nil && !settings.keepAwakeOnACPower && !settings.keepAwakeOnBattery)
-        precondition(settings.keepAwakeWhenIdle && settings.keepAwakeWithLidClosed && settings.keepAwakeForT3OnAC)
+        precondition(settings.keepAwakeWhenIdle && settings.keepAwakeWithLidClosed)
 
         let directory = "/tmp/macstat-cli-tests-\(UUID().uuidString)"
         defer { try? FileManager.default.removeItem(atPath: directory) }

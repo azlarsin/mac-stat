@@ -5,7 +5,7 @@ enum SettingsCommand {
     static let boolKeys = AppSettings.boolKeys
 
     static var keys: [String] {
-        (Array(boolKeys.keys) + ["menuBarEnabled", "menuBarOrder", "popoverOrder", "keepAwakeError", "t3KeepAwakeActive"]).sorted()
+        (Array(boolKeys.keys) + ["menuBarEnabled", "menuBarOrder", "popoverOrder", "keepAwakeError"]).sorted()
     }
 
     static func snapshot(_ settings: AppSettings) -> [String: SettingValue] {
@@ -13,7 +13,6 @@ enum SettingsCommand {
         result["menuBarEnabled"] = .items(settings.menuBarOrder.filter { settings.menuBarEnabled.contains($0) }.map(menuBarID))
         result["menuBarOrder"] = .items(settings.menuBarOrder.map(menuBarID))
         result["popoverOrder"] = .items(settings.popoverOrder.map(popoverID))
-        result["t3KeepAwakeActive"] = .bool(settings.t3KeepAwakeActive)
         result["keepAwakeError"] = .text(settings.keepAwakeError ?? "")
         return result
     }
@@ -23,13 +22,11 @@ enum SettingsCommand {
             "active": .bool(settings.keepAwakeActive),
             "caffeinateActive": .bool(settings.caffeinateActive),
             "lidActive": .bool(settings.lidKeepAwakeActive),
-            "t3Active": .bool(settings.t3KeepAwakeActive),
             "powerSource": .text(settings.powerSource.rawValue),
             "keepAwakeOnACPower": .bool(settings.keepAwakeOnACPower),
             "keepAwakeOnBattery": .bool(settings.keepAwakeOnBattery),
             "keepAwakeWhenIdle": .bool(settings.keepAwakeWhenIdle),
             "keepAwakeWithLidClosed": .bool(settings.keepAwakeWithLidClosed),
-            "keepAwakeForT3OnAC": .bool(settings.keepAwakeForT3OnAC),
             "keepAwakeError": .text(settings.keepAwakeError ?? ""),
         ]
     }
