@@ -138,11 +138,18 @@ private let kMenuBarEnabledKey = "mb_enabled"
 private let kPopoverOrderKey = "popover_order"
 private let kDefaultMenuBarEnabled: Set<MenuBarItem> = [.cpuTemp, .cpuThrottle]
 
+enum PowerSource: String {
+    case ac
+    case battery
+    case unknown
+}
+
 class AppSettings: ObservableObject {
     static let shared = AppSettings()
     static let boolKeys: [String: ReferenceWritableKeyPath<AppSettings, Bool>] = [
         "keepAwakeOnACPower": \.keepAwakeOnACPower,
         "keepAwakeOnBattery": \.keepAwakeOnBattery,
+        "keepAwakeForT3OnAC": \.keepAwakeForT3OnAC,
         "keepAwakeWhenIdle": \.keepAwakeWhenIdle,
         "keepAwakeWithLidClosed": \.keepAwakeWithLidClosed,
         "launchAtLogin": \.launchAtLogin,
@@ -202,6 +209,16 @@ class AppSettings: ObservableObject {
         }
     }
 
+    @Published var keepAwakeForT3OnAC: Bool = false {
+        didSet {
+            saveBool("keepAwakeForT3OnAC", keepAwakeForT3OnAC)
+            applyKeepAwake()
+        }
+    }
+
+    private var t3KeepAwake: T3KeepAwake?
+    var t3KeepAwakeActive: Bool { t3KeepAwake?.active == true }
+
     @Published var keepAwakeOnBattery: Bool = false {
         didSet {
             saveBool("keepAwakeOnBattery", keepAwakeOnBattery)
@@ -228,7 +245,20 @@ class AppSettings: ObservableObject {
     @Published private(set) var keepAwakeError: String?
     private let lidSleepController = LidSleepController()
     private var caffeinateProcess: Process?
+    private var caffeinateGeneration: UInt64 = 0
     private var powerSourceRunLoopSource: CFRunLoopSource?
+
+    var powerSource: PowerSource { managesSystemServices ? Self.readPowerSource() : .unknown }
+    var caffeinateActive: Bool { caffeinateProcess?.isRunning == true }
+    var lidKeepAwakeActive: Bool { lidSleepController.isEnabled }
+    var keepAwakeActive: Bool { caffeinateActive || t3KeepAwakeActive }
+
+    static func readPowerSource() -> PowerSource {
+        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let powerSource = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue()
+        else { return .unknown }
+        return (powerSource as String == kIOPMACPowerKey) ? .ac : .battery
+    }
 
     init(defaults: UserDefaults = .standard, managesSystemServices: Bool = true,
          persistsChanges: Bool = true) {
@@ -276,6 +306,7 @@ class AppSettings: ObservableObject {
         _keepAwakeOnACPower = Published(
             initialValue: b("keepAwakeOnACPower", b("keepAwakeWithLidClosed", false))
         )
+        _keepAwakeForT3OnAC = Published(initialValue: b("keepAwakeForT3OnAC", false))
         _keepAwakeOnBattery = Published(
             initialValue: b("keepAwakeOnBattery", false)
         )
@@ -330,6 +361,7 @@ class AppSettings: ObservableObject {
             guard let context else { return }
             let settings = Unmanaged<AppSettings>.fromOpaque(context).takeUnretainedValue()
             settings.applyKeepAwake()
+            NotificationCenter.default.post(name: .macStatPowerSourceChanged, object: nil)
         }, Unmanaged.passUnretained(self).toOpaque())?.takeRetainedValue() else { return }
 
         powerSourceRunLoopSource = source
@@ -341,20 +373,33 @@ class AppSettings: ObservableObject {
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let powerSource = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue()
         else {
+            t3KeepAwake = nil
             stopCaffeinateProcess()
             applyLidClosedKeepAwake(false)
             return
         }
 
         let onBattery = powerSource as String != kIOPMACPowerKey
-        let enabled = onBattery ? keepAwakeOnBattery : keepAwakeOnACPower
-        guard enabled else {
-            stopCaffeinateProcess()
-            applyLidClosedKeepAwake(false)
-            return
+        if keepAwakeForT3OnAC && !onBattery {
+            if t3KeepAwake == nil {
+                t3KeepAwake = T3KeepAwake { [weak self] in self?.applyKeepAwake() }
+            }
+        } else {
+            t3KeepAwake = nil
+        }
+        let taskError = String(localized: "Could not keep T3 Code awake.")
+        if t3KeepAwake?.failed == true {
+            keepAwakeError = taskError
+        } else if keepAwakeError == taskError {
+            keepAwakeError = nil
         }
 
-        applyLidClosedKeepAwake(keepAwakeWithLidClosed)
+        let manual = onBattery ? keepAwakeOnBattery : keepAwakeOnACPower
+        applyLidClosedKeepAwake(keepAwakeWithLidClosed && (manual || t3KeepAwakeActive))
+        guard manual else {
+            stopCaffeinateProcess()
+            return
+        }
         guard let arguments = Self.caffeinateArguments(onBattery: onBattery,
                                                        preventIdleSleep: keepAwakeWhenIdle,
                                                        pid: ProcessInfo.processInfo.processIdentifier) else {
@@ -365,13 +410,17 @@ class AppSettings: ObservableObject {
         else { return }
 
         stopCaffeinateProcess()
+        let generation = caffeinateGeneration
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
         process.arguments = arguments
-        process.terminationHandler = { [weak self, weak process] _ in
+        process.terminationHandler = { [weak self] terminatedProcess in
             DispatchQueue.main.async {
-                guard let self, self.caffeinateProcess === process else { return }
+                guard let self,
+                      self.caffeinateGeneration == generation,
+                      let current = self.caffeinateProcess,
+                      current === terminatedProcess else { return }
                 self.caffeinateProcess = nil
                 self.disableKeepAwake(onBattery: onBattery)
             }
@@ -381,8 +430,10 @@ class AppSettings: ObservableObject {
             try process.run()
             caffeinateProcess = process
         } catch {
-            DispatchQueue.main.async {
-                guard self.caffeinateProcess == nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self,
+                      self.caffeinateGeneration == generation,
+                      self.caffeinateProcess == nil else { return }
                 self.disableKeepAwake(onBattery: onBattery)
             }
         }
@@ -406,8 +457,18 @@ class AppSettings: ObservableObject {
         return draft
     }
 
+    func batchUpdate(_ updates: () -> Void) {
+        let oldPower = [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed, keepAwakeForT3OnAC]
+        applyingDraft = true
+        updates()
+        applyingDraft = false
+        if oldPower != [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed, keepAwakeForT3OnAC] {
+            applyKeepAwake()
+        }
+    }
+
     func applyChanges(from draft: AppSettings, comparedTo original: AppSettings) {
-        let oldPower = [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed]
+        let oldPower = [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed, keepAwakeForT3OnAC]
         let oldLogin = launchAtLogin
         applyingDraft = true
         // Only commit edited fields, preserving CLI changes made while the panel was open.
@@ -419,7 +480,7 @@ class AppSettings: ObservableObject {
         if draft.popoverOrder != original.popoverOrder { popoverOrder = draft.popoverOrder }
         applyingDraft = false
         if oldLogin != launchAtLogin { applyLaunchAtLogin(launchAtLogin) }
-        if oldPower != [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed] {
+        if oldPower != [keepAwakeOnACPower, keepAwakeOnBattery, keepAwakeWhenIdle, keepAwakeWithLidClosed, keepAwakeForT3OnAC] {
             applyKeepAwake()
         }
     }
@@ -447,11 +508,13 @@ class AppSettings: ObservableObject {
     }
 
     func stopKeepAwakeProcess() {
+        t3KeepAwake = nil
         lidSleepController.stop()
         stopCaffeinateProcess()
     }
 
     private func stopCaffeinateProcess() {
+        caffeinateGeneration &+= 1
         let process = caffeinateProcess
         caffeinateProcess = nil
         if process?.isRunning == true {
@@ -726,6 +789,8 @@ struct SettingsView: View {
 
     private var keepAwakeRow: some View {
         VStack(alignment: .leading, spacing: 2) {
+            toggle("T3 Tasks on AC Power", $s.keepAwakeForT3OnAC)
+                .padding(.horizontal, 0)
             toggle("Keep Awake on AC Power", $s.keepAwakeOnACPower)
                 .padding(.horizontal, 0)
             toggle("Keep Awake on Battery", $s.keepAwakeOnBattery)
@@ -734,7 +799,7 @@ struct SettingsView: View {
                 .padding(.horizontal, 0)
             toggle("Keep Awake with Lid Closed", $s.keepAwakeWithLidClosed)
                 .padding(.horizontal, 0)
-            Text("Idle and lid-closed modes follow the AC and battery choices. Display sleep and auto-lock still work.")
+            Text("T3 uses its own keep-awake setting. For tasks only, leave both always-on power options off. Lid mode also applies to T3.")
                 .font(.system(size: 9))
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)

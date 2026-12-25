@@ -44,8 +44,12 @@ struct SettingsResponse: Codable {
 
 struct ControlError: LocalizedError {
     let message: String
+    let isUnavailable: Bool
     var errorDescription: String? { message }
-    init(_ message: String) { self.message = message }
+    init(_ message: String, isUnavailable: Bool = false) {
+        self.message = message
+        self.isUnavailable = isUnavailable
+    }
 }
 
 /// A per-user local socket also works across the desktop and SSH sessions.
@@ -144,7 +148,7 @@ enum SettingsControlClient {
             address, length in Darwin.connect(fd, address, length)
         }
         guard connected == 0 else {
-            throw ControlError("Cannot connect to MacStat. Start a version with CLI support in your desktop session, then retry (open -a MacStat). Run the command as the same user, without sudo.")
+            throw ControlError("Cannot connect to MacStat. Start a version with CLI support in your desktop session, then retry (open -a MacStat). Run the command as the same user, without sudo.", isUnavailable: true)
         }
         var uid: uid_t = 0
         var gid: gid_t = 0

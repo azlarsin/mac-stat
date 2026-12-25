@@ -2,6 +2,7 @@ import Foundation
 import Darwin
 import IOKit
 import IOKit.ps
+import IOKit.storage
 
 struct MemoryInfo {
     var totalGB: Double
@@ -32,7 +33,6 @@ struct DiskUsage {
 struct BatteryInfo {
     var percent: Int
     var isCharging: Bool
-    var chargingWatts: Double?
 }
 
 struct DiskIOStats {
@@ -45,17 +45,17 @@ struct DiskIOStats {
 func readMemoryInfo() -> MemoryInfo? {
     var vmStats = vm_statistics64()
     var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+    let host = mach_host_self()
+    defer { mach_port_deallocate(mach_task_self_, host) }
     let kr = withUnsafeMutablePointer(to: &vmStats) {
         $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-            host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+            host_statistics64(host, HOST_VM_INFO64, $0, &count)
         }
     }
     guard kr == KERN_SUCCESS else { return nil }
 
     let pageSize = Int64(vm_page_size)
-    var totalMem: Int64 = 0
-    var size = MemoryLayout<Int64>.size
-    sysctlbyname("hw.memsize", &totalMem, &size, nil, 0)
+    let totalMem = Int64(ProcessInfo.processInfo.physicalMemory)
 
     let active   = Int64(vmStats.active_count)   * pageSize
     let wired    = Int64(vmStats.wire_count)      * pageSize
@@ -69,75 +69,110 @@ func readMemoryInfo() -> MemoryInfo? {
     return MemoryInfo(totalGB: totalGB, usedGB: usedGB, freeGB: freeGB, usedPercent: pct)
 }
 
-// MARK: CPU Usage (delta between two calls)
+/// Each continuously visible rate needs two samples of its own.
+struct RateSamples {
+    var cpu: (user: UInt64, sys: UInt64, idle: UInt64)?
+    var network: (rx: Int64, tx: Int64, time: TimeInterval)?
+    var disk: (drives: [UInt64: (read: Int64, write: Int64)], time: TimeInterval)?
 
-private var prevCPUTicks: (user: UInt64, sys: UInt64, idle: UInt64, total: UInt64) = (0, 0, 0, 0)
+    mutating func readCPUUsage() -> CPUUsage? {
+        var numCPU: natural_t = 0
+        var cpuInfo: processor_info_array_t?
+        var numInfo: mach_msg_type_number_t = 0
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
+        let kr = host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &numCPU, &cpuInfo, &numInfo)
+        guard kr == KERN_SUCCESS, let info = cpuInfo else { return nil }
+        defer { vm_deallocate(mach_task_self_, vm_address_t(bitPattern: info), vm_size_t(numInfo) * vm_size_t(MemoryLayout<integer_t>.size)) }
 
-func readCPUUsage() -> CPUUsage? {
-    var numCPU: natural_t = 0
-    var cpuInfo: processor_info_array_t?
-    var numInfo: mach_msg_type_number_t = 0
-    let kr = host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &numCPU, &cpuInfo, &numInfo)
-    guard kr == KERN_SUCCESS, let info = cpuInfo else { return nil }
-    defer { vm_deallocate(mach_task_self_, vm_address_t(bitPattern: info), vm_size_t(numInfo) * vm_size_t(MemoryLayout<integer_t>.size)) }
-
-    var user: UInt64 = 0, sys: UInt64 = 0, idle: UInt64 = 0
-    let stride = Int(CPU_STATE_MAX)
-    for i in 0..<Int(numCPU) {
-        user += UInt64(bitPattern: Int64(info[i * stride + Int(CPU_STATE_USER)]))
-        sys  += UInt64(bitPattern: Int64(info[i * stride + Int(CPU_STATE_SYSTEM)]))
-        idle += UInt64(bitPattern: Int64(info[i * stride + Int(CPU_STATE_IDLE)]))
-             + UInt64(bitPattern: Int64(info[i * stride + Int(CPU_STATE_NICE)]))
-    }
-    let total = user + sys + idle
-
-    let dUser  = user  - prevCPUTicks.user
-    let dSys   = sys   - prevCPUTicks.sys
-    let dIdle  = idle  - prevCPUTicks.idle
-    let dTotal = total - prevCPUTicks.total
-    prevCPUTicks = (user, sys, idle, total)
-    guard dTotal > 0 else { return nil }
-
-    return CPUUsage(
-        userPercent:   Double(dUser)  / Double(dTotal) * 100,
-        systemPercent: Double(dSys)   / Double(dTotal) * 100,
-        idlePercent:   Double(dIdle)  / Double(dTotal) * 100
-    )
-}
-
-// MARK: Network (per-second throughput via two successive reads with a 1s interval)
-
-private var prevNetBytes: (rx: Int64, tx: Int64, time: TimeInterval) = (0, 0, 0)
-
-func readNetworkThroughput() -> NetworkThroughput? {
-    var ifaddrs: UnsafeMutablePointer<ifaddrs>?
-    guard getifaddrs(&ifaddrs) == 0, let first = ifaddrs else { return nil }
-    defer { freeifaddrs(first) }
-
-    var rx: Int64 = 0, tx: Int64 = 0
-    var cursor: UnsafeMutablePointer<ifaddrs>? = first
-    while let cur = cursor {
-        let addr = cur.pointee
-        if addr.ifa_addr?.pointee.sa_family == UInt8(AF_LINK) {
-            if let data = addr.ifa_data?.assumingMemoryBound(to: if_data.self) {
-                rx += Int64(data.pointee.ifi_ibytes)
-                tx += Int64(data.pointee.ifi_obytes)
-            }
+        var user: UInt64 = 0, sys: UInt64 = 0, idle: UInt64 = 0
+        let stride = Int(CPU_STATE_MAX)
+        for i in 0..<Int(numCPU) {
+            user += UInt64(UInt32(bitPattern: info[i * stride + Int(CPU_STATE_USER)]))
+            sys  += UInt64(UInt32(bitPattern: info[i * stride + Int(CPU_STATE_SYSTEM)]))
+            idle += UInt64(UInt32(bitPattern: info[i * stride + Int(CPU_STATE_IDLE)]))
+                 + UInt64(UInt32(bitPattern: info[i * stride + Int(CPU_STATE_NICE)]))
         }
-        cursor = addr.ifa_next
-    }
+        let previous = cpu
+        cpu = (user, sys, idle)
+        guard let previous, user >= previous.user, sys >= previous.sys, idle >= previous.idle else { return nil }
+        let dUser = user - previous.user
+        let dSys = sys - previous.sys
+        let dIdle = idle - previous.idle
+        let dTotal = dUser + dSys + dIdle
+        guard dTotal > 0 else { return nil }
 
-    let now = Date().timeIntervalSince1970
-    let dt = now - prevNetBytes.time
-    var result: NetworkThroughput? = nil
-    if prevNetBytes.time > 0, dt > 0 {
-        result = NetworkThroughput(
-            rxBytesPerSec: max(0, Int64(Double(rx - prevNetBytes.rx) / dt)),
-            txBytesPerSec: max(0, Int64(Double(tx - prevNetBytes.tx) / dt))
+        return CPUUsage(
+            userPercent:   Double(dUser)  / Double(dTotal) * 100,
+            systemPercent: Double(dSys)   / Double(dTotal) * 100,
+            idlePercent:   Double(dIdle)  / Double(dTotal) * 100
         )
     }
-    prevNetBytes = (rx, tx, now)
-    return result
+
+    mutating func readNetworkThroughput() -> NetworkThroughput? {
+        var ifaddrs: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrs) == 0, let first = ifaddrs else { return nil }
+        defer { freeifaddrs(first) }
+
+        var rx: Int64 = 0, tx: Int64 = 0
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let cur = cursor {
+            let addr = cur.pointee
+            if addr.ifa_addr?.pointee.sa_family == UInt8(AF_LINK) {
+                if let data = addr.ifa_data?.assumingMemoryBound(to: if_data.self) {
+                    rx += Int64(data.pointee.ifi_ibytes)
+                    tx += Int64(data.pointee.ifi_obytes)
+                }
+            }
+            cursor = addr.ifa_next
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let previous = network
+        network = (rx, tx, now)
+        guard let previous, now > previous.time else { return nil }
+        let dt = now - previous.time
+        return NetworkThroughput(
+            rxBytesPerSec: max(0, Int64(Double(rx - previous.rx) / dt)),
+            txBytesPerSec: max(0, Int64(Double(tx - previous.tx) / dt))
+        )
+    }
+
+    mutating func readDiskIO() -> DiskIOStats? {
+        var iter: io_iterator_t = 0
+        let matching = IOServiceMatching(kIOBlockStorageDriverClass)
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iter) == KERN_SUCCESS else { return nil }
+        defer { IOObjectRelease(iter) }
+
+        var drives: [UInt64: (read: Int64, write: Int64)] = [:]
+        let statisticsKey = kIOBlockStorageDriverStatisticsKey as CFString
+        while case let drive = IOIteratorNext(iter), drive != IO_OBJECT_NULL {
+            defer { IOObjectRelease(drive) }
+            var id: UInt64 = 0
+            guard IORegistryEntryGetRegistryEntryID(drive, &id) == KERN_SUCCESS,
+                  let stats = IORegistryEntryCreateCFProperty(drive, statisticsKey, kCFAllocatorDefault, 0)?
+                      .takeRetainedValue() as? [String: Any],
+                  let read = stats[kIOBlockStorageDriverStatisticsBytesReadKey] as? NSNumber,
+                  let write = (stats[kIOBlockStorageDriverStatisticsBytesWrittenKey] ?? stats["Bytes (Written)"])
+                      as? NSNumber else { continue }
+            drives[id] = (read.int64Value, write.int64Value)
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let previous = disk
+        disk = (drives, now)
+        guard let previous, now > previous.time, !drives.isEmpty else { return nil }
+        // A newly attached disk's lifetime counters are not activity in this interval.
+        var read: Int64 = 0, write: Int64 = 0
+        for (id, counters) in drives {
+            guard let last = previous.drives[id] else { continue }
+            read += max(0, counters.read - last.read)
+            write += max(0, counters.write - last.write)
+        }
+        let dt = now - previous.time
+        return DiskIOStats(readBytesPerSec: Int64(Double(read) / dt),
+                           writeBytesPerSec: Int64(Double(write) / dt))
+    }
 }
 
 // MARK: Battery
@@ -150,18 +185,14 @@ func readBatteryInfo() -> BatteryInfo? {
           let pct = desc[kIOPSCurrentCapacityKey] as? Int
     else { return nil }
     let charging = (desc[kIOPSIsChargingKey] as? Bool) ?? false
-    return BatteryInfo(
-        percent: pct,
-        isCharging: charging,
-        chargingWatts: readBatteryChargingWatts()
-    )
+    return BatteryInfo(percent: pct, isCharging: charging)
 }
 
 /// Returns the power currently entering the battery, in watts. The smart
 /// battery reports pack current in milliamps and voltage in millivolts, so
 /// multiplying them yields microwatts. Current is the source of truth here:
 /// kIOPSIsChargingKey can lag behind the battery controller's live reading.
-private func readBatteryChargingWatts() -> Double? {
+func readBatteryChargingWatts() -> Double? {
     let service = IOServiceGetMatchingService(
         kIOMainPortDefault,
         IOServiceMatching("AppleSmartBattery")
@@ -186,61 +217,22 @@ private func readBatteryChargingWatts() -> Double? {
     return max(0, Double(current) * Double(voltage) / 1_000_000)
 }
 
-// MARK: Disk IO
-
-private var prevDiskIO: (read: Int64, write: Int64, time: TimeInterval) = (0, 0, 0)
-
-func readDiskIO() -> DiskIOStats? {
-    var readBytes: Int64 = 0
-    var writeBytes: Int64 = 0
-
-    var iter: io_iterator_t = 0
-    let matching = IOServiceMatching("IOBlockStorageDriver")
-    guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iter) == KERN_SUCCESS else { return nil }
-    defer { IOObjectRelease(iter) }
-
-    var obj = IOIteratorNext(iter)
-    while obj != 0 {
-        defer { IOObjectRelease(obj) }
-        var cfProps: Unmanaged<CFMutableDictionary>?
-        if IORegistryEntryCreateCFProperties(obj, &cfProps, kCFAllocatorDefault, 0) == KERN_SUCCESS,
-           let props = cfProps?.takeRetainedValue() as? [String: Any],
-           let stats = props["Statistics"] as? [String: Any] {
-            readBytes  += (stats["Bytes (Read)"]  as? NSNumber)?.int64Value ?? 0
-            writeBytes += (stats["Bytes (Written)"] as? NSNumber)?.int64Value ?? 0
-        }
-        obj = IOIteratorNext(iter)
-    }
-
-    let now = Date().timeIntervalSince1970
-    let dt = now - prevDiskIO.time
-    var result: DiskIOStats? = nil
-    if prevDiskIO.time > 0, dt > 0 {
-        result = DiskIOStats(
-            readBytesPerSec:  max(0, Int64(Double(readBytes  - prevDiskIO.read)  / dt)),
-            writeBytesPerSec: max(0, Int64(Double(writeBytes - prevDiskIO.write) / dt))
-        )
-    }
-    prevDiskIO = (readBytes, writeBytes, now)
-    return result
-}
-
 // MARK: Disk
 
 func readDiskUsage() -> DiskUsage? {
-    let url = URL(fileURLWithPath: "/")
-    guard let values = try? url.resourceValues(forKeys: [
-            .volumeTotalCapacityKey,
-            .volumeAvailableCapacityForImportantUsageKey
-          ]),
-          let total = values.volumeTotalCapacity.map(Int64.init),
-          let free  = values.volumeAvailableCapacityForImportantUsage else { return nil }
+    // Report filesystem free space without asking CacheDelete to estimate
+    // reclaimable space across other apps and cloud file providers.
+    var filesystem = statfs()
+    guard statfs("/", &filesystem) == 0 else { return nil }
+    let blockSize = Double(filesystem.f_bsize)
+    let total = Double(filesystem.f_blocks) * blockSize
+    let free = Double(filesystem.f_bavail) * blockSize
     let used = total - free
-    let pct  = total > 0 ? Int(Double(used) / Double(total) * 100) : 0
+    let pct  = total > 0 ? Int(used / total * 100) : 0
     return DiskUsage(
-        totalGB: Double(total) / 1_000_000_000,
-        usedGB:  Double(used)  / 1_000_000_000,
-        freeGB:  Double(free)  / 1_000_000_000,
+        totalGB: total / 1_000_000_000,
+        usedGB:  used  / 1_000_000_000,
+        freeGB:  free  / 1_000_000_000,
         usedPercent: pct
     )
 }

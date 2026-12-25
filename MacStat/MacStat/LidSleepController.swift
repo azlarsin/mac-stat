@@ -12,6 +12,7 @@ final class LidSleepController {
     private var process: Process?
     private var control: FileHandle?
     private var enabled = false
+    var isEnabled: Bool { enabled }
     private let restoreSleep: () -> Void
 
     init(restoreSleep: @escaping () -> Void = { LidSleepController.restoreSleep() }) {

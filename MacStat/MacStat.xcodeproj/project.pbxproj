@@ -21,6 +21,7 @@
 		AA000012 /* SettingsCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA100013 /* SettingsCommand.swift */; };
 		AA000013 /* MacStatCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA100014 /* MacStatCLI.swift */; };
 		AA000014 /* MoleCleaner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA100015 /* MoleCleaner.swift */; };
+		AA000016 /* T3KeepAwake.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA100017 /* T3KeepAwake.swift */; };
 		AA000015 /* Mole in Resources */ = {isa = PBXBuildFile; fileRef = AA100016 /* Mole */; };
 /* End PBXBuildFile section */
 
@@ -40,6 +41,7 @@
 		AA100013 /* SettingsCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsCommand.swift; sourceTree = "<group>"; };
 		AA100014 /* MacStatCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacStatCLI.swift; sourceTree = "<group>"; };
 		AA100015 /* MoleCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoleCleaner.swift; sourceTree = "<group>"; };
+		AA100017 /* T3KeepAwake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = T3KeepAwake.swift; sourceTree = "<group>"; };
 		AA100016 /* Mole */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Mole; sourceTree = "<group>"; };
 		AA200001 /* MacStat.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacStat.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -78,6 +80,7 @@
 				AA100013 /* SettingsCommand.swift */,
 				AA100014 /* MacStatCLI.swift */,
 				AA100015 /* MoleCleaner.swift */,
+				AA100017 /* T3KeepAwake.swift */,
 				AA100016 /* Mole */,
 				AA100011 /* Localizable.xcstrings */,
 				AA100006 /* Assets.xcassets */,
@@ -179,6 +182,7 @@
 				AA000012 /* SettingsCommand.swift in Sources */,
 				AA000013 /* MacStatCLI.swift in Sources */,
 				AA000014 /* MoleCleaner.swift in Sources */,
+				AA000016 /* T3KeepAwake.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

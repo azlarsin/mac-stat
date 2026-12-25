@@ -28,14 +28,45 @@ Pick exactly what appears in your menubar and popover — everything is toggleab
 | **Disk** | Free space · Read / write speed |
 | **Battery** | Charge % · Charging speed (W) |
 
-Settings include four persistent Keep Awake checkboxes:
+MacStat samples the enabled menu bar items and adds the selected popover items
+while the stats panel is open. Opening Settings stops the extra sampling.
 
+| Metric | Menu bar (closed) | Stats popover (open) |
+|---|---|---|
+| CPU usage, memory, network, disk throughput, fan speed | Every 5 seconds (aligned) | Every 2 seconds |
+| Temperatures and charging power | Every 5 seconds (charging power skipped on battery) | Every 5 seconds |
+| Battery level | Every 30 seconds | Every 5 seconds |
+| Thermal state, CPU limits and Low Power Mode | On system notifications | On system notifications |
+| Free disk space | Every 60 seconds | Every 60 seconds |
+
+On battery or in Low Power Mode, closed-panel sampling doubles to a 10-second
+aligned grid. Menu bar items are only redrawn when their content or appearance
+changes.
+
+Disk space shows free filesystem blocks and excludes reclaimable caches.
+Throughput comes from system counters. A dash appears while MacStat gathers the
+first two samples. Sampling pauses during display sleep, screen lock, inactive
+user sessions, and system sleep, including background wakes with the display
+off. Keep Awake works independently.
+
+Settings include five persistent Keep Awake checkboxes.
+
+- **T3 Tasks on AC Power** — follow the T3 Code desktop app’s built-in Keep awake while agents work option. On external power, MacStat requests network activity during T3 jobs, including background wakes. Lid-closed mode applies when selected.
 - **Keep Awake on AC Power** — prevent system sleep while plugged in.
 - **Keep Awake on Battery** — prevent idle system sleep on battery (off by default).
 - **Keep Awake While Idle** — prevent idle sleep on the selected power sources (on by default). On AC power this adds `caffeinate -i` alongside `-s`, keeping apps such as Qsync running after the display turns off.
 - **Keep Awake with Lid Closed** — also prevent lid-close sleep on the selected power sources (off by default). For example, select AC Power and Lid Closed to keep running with the lid closed only while plugged in; also select Battery to allow it when unplugged.
 
 The display can still turn off. Lid-closed mode uses IOKit's undocumented `kPMSetClamshellSleepState` interface ([Apple's implementation](https://github.com/apple-oss-distributions/xnu/blob/main/iokit/Kernel/RootDomainUserClient.cpp)), without administrator privileges or changing `pmset` preferences. A helper restores lid-close sleep when the option is disabled or MacStat exits, including an unexpected exit of the main app. If macOS rejects the interface, MacStat unchecks the lid option and shows an error. Physical lid behavior may vary with hardware and macOS versions.
+
+To let an unattended Mac sleep between T3 jobs, enable **T3 Tasks on AC Power** and
+**Keep Awake with Lid Closed**, leave the two continuous power options off, and
+enable **Launch at Login**. Leave T3’s own task keep-awake option on. MacStat
+recognizes the desktop server’s active idle assertion and watches its helper
+exit, including T3’s grace period. Idle discovery checks the macOS assertion
+list every three seconds. It does not read the T3 database or keep the screen on.
+Other apps such as Screen Sharing can hold independent assertions. macOS retains
+control over low battery, thermal emergencies and forced sleep.
 
 Settings changes are staged until **Save & Close**, including visibility, ordering,
 Keep Awake, and Launch at Login. Closing the panel or returning to stats discards
@@ -96,6 +127,10 @@ Reinstalling updates MacStat's own launcher; an unrelated existing `mac-stat`
 command is left untouched and an error is shown.
 
 ```bash
+mac-stat awake status [--json]
+mac-stat awake on [--lid] [--idle] [--battery] [--json]
+mac-stat awake off [--json]
+
 mac-stat settings list
 mac-stat settings get keepAwakeOnACPower
 mac-stat settings set keepAwakeOnACPower on
@@ -105,13 +140,20 @@ mac-stat settings set keepAwakeWithLidClosed on
 mac-stat settings list --json
 
 # From another machine; use the same account that runs MacStat.
-ssh your-mac '~/.local/bin/mac-stat settings list --json'
-ssh your-mac '~/.local/bin/mac-stat settings set keepAwakeOnACPower on'
-ssh your-mac '~/.local/bin/mac-stat settings set keepAwakeWithLidClosed on'
+ssh your-mac '~/.local/bin/mac-stat awake on'
+ssh your-mac '~/.local/bin/mac-stat awake off'
+ssh your-mac '~/.local/bin/mac-stat awake status --json'
 ```
 
-MacStat must be running in that user's logged-in desktop session. If necessary,
-start it with `open -a MacStat`. The desktop can stay locked while commands run.
+`mac-stat awake on` enables AC Keep Awake (plus optional `--lid`, `--idle`, and
+`--battery` flags) and launches MacStat in the background if it is not running.
+`mac-stat awake off` disables AC and battery Keep Awake while preserving your
+other Keep Awake preferences (`keepAwakeWhenIdle`, `keepAwakeWithLidClosed`, and
+`keepAwakeForT3OnAC`). `mac-stat awake status` reports the current power source,
+active assertions, saved settings, and `keepAwakeError`.
+
+MacStat must be running in that user's logged-in desktop session (or launched
+automatically by `awake on`). If necessary, start it with `open -g -a MacStat`. The desktop can stay locked while commands run.
 Use `~/.local/bin/mac-stat` over SSH so the remote shell does not need a `PATH`
 change. The CLI connects through a local socket; it works
 over SSH without opening a network port or requiring `sudo`. Changes take effect
@@ -125,12 +167,14 @@ Boolean values accept `true`/`false`, `on`/`off`, or `1`/`0`. Available settings
 
 | Keys | Values |
 |---|---|
+| `keepAwakeForT3OnAC` | Boolean. Additional network and optional lid protection while T3 works on external power. |
+| `t3KeepAwakeActive` | Read-only. True while MacStat holds the T3 network assertion. |
 | `keepAwakeOnACPower`, `keepAwakeOnBattery`, `keepAwakeWhenIdle`, `keepAwakeWithLidClosed` | Boolean; power source choices still govern whether Keep Awake is active |
 | `launchAtLogin` | Boolean; macOS may require approval in System Settings → General → Login Items |
 | `showCPUTemp`, `showGPUTemp`, `showBatteryTemp`, `showCPUUsage`, `showThrottle`, `showMemory`, `showFan`, `showNetwork`, `showDisk`, `showDiskIO`, `showBattery`, `showBatteryChargeRate` | Boolean; controls popover visibility |
 | `menuBarEnabled` | Comma-separated item IDs, `all`, or `none` |
 | `menuBarOrder`, `popoverOrder` | Comma-separated item IDs; omitted items follow in their default order; `''` restores the default order |
-| `keepAwakeError` | Read-only string containing the latest reported lid-mode error, or an empty string |
+| `keepAwakeError` | Read-only string containing the latest reported Keep Awake error, or an empty string |
 
 Use `settings get menuBarOrder` or `settings get popoverOrder` to see the valid IDs.
 For example:
@@ -158,9 +202,9 @@ xcodebuild \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-Run the CLI tests with `bash Tests/run-cli-tests.sh`. They use isolated preferences
-and sockets and disable system service changes, so they do not change sleep policy
-or login items on the development machine.
+Run the CLI, sampling and sensor tests with `bash Tests/run-cli-tests.sh`. They use
+isolated preferences, sockets and workspace notifications. The hardware checks
+read system counters without changing sleep policy or login items.
 
 ## Author
 

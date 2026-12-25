@@ -2,15 +2,23 @@ import Foundation
 
 enum MacStatCLI {
     static let help = """
-    Usage: mac-stat settings list [--json]
+    Usage: mac-stat awake status [--json]
+           mac-stat awake on [--lid] [--idle] [--battery] [--json]
+           mac-stat awake off [--json]
+           mac-stat settings list [--json]
            mac-stat settings get <key> [--json]
            mac-stat settings set <key> <value> [--json]
            mac-stat install-cli [directory]
            mac-stat --version
 
     Examples:
+      mac-stat awake on
+      mac-stat awake on --lid --idle
+      mac-stat awake off
+      mac-stat awake status --json
       mac-stat settings set keepAwakeOnACPower on
       mac-stat settings set keepAwakeOnBattery off
+      mac-stat settings set keepAwakeForT3OnAC on
       mac-stat settings set keepAwakeWhenIdle on
       mac-stat settings set keepAwakeWithLidClosed on
       mac-stat settings set menuBarEnabled cpuTemp,cpuThrottle,batteryPct
@@ -21,9 +29,10 @@ enum MacStatCLI {
     List values: comma-separated item IDs. menuBarEnabled also accepts all/none.
     Order settings append omitted items; an empty string restores the default order.
     Keys: \(SettingsCommand.keys.joined(separator: ", "))
-    keepAwakeError is read-only; an empty string means no reported lid-mode error.
+    t3KeepAwakeActive and keepAwakeError are read-only.
 
     MacStat must be running as the same user in a logged-in desktop session.
+    'awake on' attempts to launch MacStat in the background if it is not running.
     Changes use the app's normal settings logic and persist across restarts.
     Run the app executable with 'install-cli' to install into ~/.local/bin by default.
     """
@@ -37,10 +46,11 @@ enum MacStatCLI {
     }
 
     static func run(_ arguments: [String],
-                    send: (SettingsRequest) throws -> SettingsResponse = { try SettingsControlClient.send($0) }) -> Int32 {
+                    send: (SettingsRequest) throws -> SettingsResponse = { try SettingsControlClient.send($0) },
+                    launchApp: () -> Bool = MacStatCLI.launchAppInBackground) -> Int32 {
         do {
             if arguments.isEmpty || arguments == ["--help"] || arguments == ["-h"] || arguments == ["help"]
-                || arguments == ["settings", "--help"] {
+                || arguments == ["settings", "--help"] || arguments == ["awake", "--help"] {
                 print(help)
                 return 0
             }
@@ -59,7 +69,26 @@ enum MacStatCLI {
                 return 0
             }
             let (request, json) = try parse(arguments)
-            let response = try send(request)
+            let response: SettingsResponse
+            do {
+                response = try send(request)
+            } catch let error as ControlError where request.action == "awake-on" && error.isUnavailable {
+                guard launchApp() else { throw error }
+                let deadline = Date().addingTimeInterval(3.0)
+                var reply: SettingsResponse?
+                var lastError: Error = error
+                while Date() < deadline {
+                    Thread.sleep(forTimeInterval: 0.15)
+                    do {
+                        reply = try send(request)
+                        break
+                    } catch let retryError as ControlError where retryError.isUnavailable {
+                        lastError = retryError
+                    }
+                }
+                guard let reply else { throw lastError }
+                response = reply
+            }
             if let error = response.error { throw ControlError(error) }
             if json {
                 let encoder = JSONEncoder()
@@ -85,15 +114,71 @@ enum MacStatCLI {
         var args = arguments
         let json = args.last == "--json"
         if json { args.removeLast() }
-        guard args.first == "settings", args.count >= 2 else { throw ControlError(help) }
-        switch args[1] {
-        case "list" where args.count == 2:
-            return (SettingsRequest(action: "list"), json)
-        case "get" where args.count == 3:
-            return (SettingsRequest(action: "get", key: args[2]), json)
-        case "set" where args.count == 4:
-            return (SettingsRequest(action: "set", key: args[2], value: args[3]), json)
-        default: throw ControlError("Usage: mac-stat settings list | get <key> | set <key> <value> [--json]")
+        guard let command = args.first, args.count >= 2 else { throw ControlError(help) }
+        switch command {
+        case "awake":
+            switch args[1] {
+            case "status" where args.count == 2:
+                return (SettingsRequest(action: "awake-status"), json)
+            case "off" where args.count == 2:
+                return (SettingsRequest(action: "awake-off"), json)
+            case "on":
+                var options = Set<String>()
+                for flag in args.dropFirst(2) {
+                    let option: String
+                    switch flag {
+                    case "--lid": option = "lid"
+                    case "--idle": option = "idle"
+                    case "--battery": option = "battery"
+                    default:
+                        throw ControlError("Unknown flag '\(flag)'. Usage: mac-stat awake on [--lid] [--idle] [--battery] [--json]")
+                    }
+                    guard options.insert(option).inserted else {
+                        throw ControlError("Duplicate flag '\(flag)'.")
+                    }
+                }
+                let value = options.isEmpty ? nil : options.sorted().joined(separator: ",")
+                return (SettingsRequest(action: "awake-on", value: value), json)
+            default:
+                throw ControlError("Usage: mac-stat awake status | on [--lid] [--idle] [--battery] | off [--json]")
+            }
+        case "settings":
+            switch args[1] {
+            case "list" where args.count == 2:
+                return (SettingsRequest(action: "list"), json)
+            case "get" where args.count == 3:
+                return (SettingsRequest(action: "get", key: args[2]), json)
+            case "set" where args.count == 4:
+                return (SettingsRequest(action: "set", key: args[2], value: args[3]), json)
+            default: throw ControlError("Usage: mac-stat settings list | get <key> | set <key> <value> [--json]")
+            }
+        default:
+            throw ControlError(help)
+        }
+    }
+
+    static func appBundleURL(executableURL: URL? = Bundle.main.executableURL) -> URL? {
+        var url = executableURL?.resolvingSymlinksInPath()
+        while let current = url, current.path != "/" {
+            if current.pathExtension == "app" { return current }
+            url = current.deletingLastPathComponent()
+        }
+        return nil
+    }
+
+    static func launchAppInBackground() -> Bool {
+        guard let appURL = appBundleURL() else { return false }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = ["-g", "-a", appURL.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch {
+            return false
         }
     }
 

@@ -5,7 +5,7 @@ enum SettingsCommand {
     static let boolKeys = AppSettings.boolKeys
 
     static var keys: [String] {
-        (Array(boolKeys.keys) + ["menuBarEnabled", "menuBarOrder", "popoverOrder", "keepAwakeError"]).sorted()
+        (Array(boolKeys.keys) + ["menuBarEnabled", "menuBarOrder", "popoverOrder", "keepAwakeError", "t3KeepAwakeActive"]).sorted()
     }
 
     static func snapshot(_ settings: AppSettings) -> [String: SettingValue] {
@@ -13,8 +13,25 @@ enum SettingsCommand {
         result["menuBarEnabled"] = .items(settings.menuBarOrder.filter { settings.menuBarEnabled.contains($0) }.map(menuBarID))
         result["menuBarOrder"] = .items(settings.menuBarOrder.map(menuBarID))
         result["popoverOrder"] = .items(settings.popoverOrder.map(popoverID))
+        result["t3KeepAwakeActive"] = .bool(settings.t3KeepAwakeActive)
         result["keepAwakeError"] = .text(settings.keepAwakeError ?? "")
         return result
+    }
+
+    static func awakeSnapshot(_ settings: AppSettings) -> [String: SettingValue] {
+        [
+            "active": .bool(settings.keepAwakeActive),
+            "caffeinateActive": .bool(settings.caffeinateActive),
+            "lidActive": .bool(settings.lidKeepAwakeActive),
+            "t3Active": .bool(settings.t3KeepAwakeActive),
+            "powerSource": .text(settings.powerSource.rawValue),
+            "keepAwakeOnACPower": .bool(settings.keepAwakeOnACPower),
+            "keepAwakeOnBattery": .bool(settings.keepAwakeOnBattery),
+            "keepAwakeWhenIdle": .bool(settings.keepAwakeWhenIdle),
+            "keepAwakeWithLidClosed": .bool(settings.keepAwakeWithLidClosed),
+            "keepAwakeForT3OnAC": .bool(settings.keepAwakeForT3OnAC),
+            "keepAwakeError": .text(settings.keepAwakeError ?? ""),
+        ]
     }
 
     static func handle(_ request: SettingsRequest, settings: AppSettings) -> SettingsResponse {
@@ -22,6 +39,33 @@ enum SettingsCommand {
             switch request.action {
             case "list":
                 return SettingsResponse(settings: snapshot(settings))
+            case "awake-status":
+                return SettingsResponse(settings: awakeSnapshot(settings))
+            case "awake-on":
+                let raw = request.value ?? ""
+                var options = Set<String>()
+                if !raw.isEmpty {
+                    for part in raw.split(separator: ",", omittingEmptySubsequences: false) {
+                        let option = part.trimmingCharacters(in: .whitespaces)
+                        guard ["lid", "idle", "battery"].contains(option) else {
+                            throw ControlError("Unknown awake option '\(option)'. Available options: lid,idle,battery")
+                        }
+                        options.insert(option)
+                    }
+                }
+                settings.batchUpdate {
+                    settings.keepAwakeOnACPower = true
+                    if options.contains("lid") { settings.keepAwakeWithLidClosed = true }
+                    if options.contains("idle") { settings.keepAwakeWhenIdle = true }
+                    if options.contains("battery") { settings.keepAwakeOnBattery = true }
+                }
+                return SettingsResponse(settings: awakeSnapshot(settings))
+            case "awake-off":
+                settings.batchUpdate {
+                    settings.keepAwakeOnACPower = false
+                    settings.keepAwakeOnBattery = false
+                }
+                return SettingsResponse(settings: awakeSnapshot(settings))
             case "get", "set":
                 guard let key = request.key, keys.contains(key) else {
                     throw ControlError("Unknown setting '\(request.key ?? "")'. Use 'mac-stat settings list' to see available keys.")

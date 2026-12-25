@@ -42,13 +42,45 @@ private let kSMCHandleYPCEvent: UInt32 = 2
 private let kSMCReadKey: UInt8 = 5
 private let kSMCGetKeyInfo: UInt8 = 9
 
-private func fourCC(_ s: String) -> UInt32 {
+func fourCC(_ s: String) -> UInt32 {
     s.unicodeScalars.prefix(4).reduce(0) { ($0 << 8) | $1.value }
 }
 
-class SMCReader {
+struct SMCValue {
+    let type: UInt32
+    let bytes: [UInt8]
+
+    // Apple Silicon temperature sensors commonly return little-endian Float32.
+    // Fixed-point SMC values use big-endian byte order.
+    private func number(fixedPoint: UInt32) -> Double? {
+        if type == fourCC("flt "), bytes.count == 4 {
+            let bits = bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+            return Double(Float(bitPattern: UInt32(littleEndian: bits)))
+        }
+        guard type == fixedPoint, bytes.count == 2 else { return nil }
+        let bits = UInt16(bytes[0]) << 8 | UInt16(bytes[1])
+        return type == fourCC("sp78") ? Double(Int16(bitPattern: bits)) / 256 : Double(bits) / 4
+    }
+
+    var temperature: Double? {
+        guard let t = number(fixedPoint: fourCC("sp78")), t > 0, t < 150 else { return nil }
+        return t
+    }
+
+    var rpm: Double? {
+        guard let speed = number(fixedPoint: fourCC("fpe2")), speed >= 0, speed < 20_000 else { return nil }
+        return speed
+    }
+}
+
+final class SMCReader {
     private var conn: io_connect_t = 0
-    private(set) var isOpen = false
+    private var isOpen = false
+    private var metadata: [UInt32: (size: UInt32, type: UInt32)] = [:]
+    private var missingKeys: Set<UInt32> = []
+    private var retryAfter: [UInt32: TimeInterval] = [:]
+    private var fanMaxSpeedCache: [Int: Double] = [:]
+    private(set) lazy var fanCount = Int(readKey("FNum")?.bytes.first ?? 0)
 
     init() {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
@@ -71,77 +103,70 @@ class SMCReader {
         return kr == kIOReturnSuccess ? output : nil
     }
 
-    private func readKey(_ key: String) -> SMCKeyData? {
-        guard isOpen else { return nil }
-        var input = SMCKeyData()
-        input.key = fourCC(key)
-        input.data8 = kSMCGetKeyInfo
-        guard let info = call(&input) else { return nil }
+    private func readKey(_ key: String) -> SMCValue? {
+        let code = fourCC(key)
+        guard isOpen, !missingKeys.contains(code) else { return nil }
+        if let retry = retryAfter[code], ProcessInfo.processInfo.systemUptime < retry { return nil }
 
-        var input2 = SMCKeyData()
-        input2.key = fourCC(key)
-        input2.keyInfoDataSize = info.keyInfoDataSize
-        input2.data8 = kSMCReadKey
-        return call(&input2)
+        var input = SMCKeyData()
+        input.key = code
+        if metadata[code] == nil {
+            input.data8 = kSMCGetKeyInfo
+            let response = call(&input)
+            guard let info = response, info.result == 0, (1...32).contains(info.keyInfoDataSize) else {
+                // Missing hardware keys stay absent. Back off on transient failures.
+                if response?.result == 0x84 {
+                    missingKeys.insert(code)
+                } else {
+                    retryAfter[code] = ProcessInfo.processInfo.systemUptime + 60
+                }
+                return nil
+            }
+            metadata[code] = (info.keyInfoDataSize, info.keyInfoDataType)
+        }
+        guard let info = metadata[code] else { return nil }
+        input.keyInfoDataSize = info.size
+        input.data8 = kSMCReadKey
+        guard let result = call(&input), result.result == 0 else {
+            retryAfter[code] = ProcessInfo.processInfo.systemUptime + 60
+            return nil
+        }
+        retryAfter[code] = nil
+        let bytes = withUnsafeBytes(of: result.bytes) { Array($0.prefix(Int(info.size))) }
+        return SMCValue(type: info.type, bytes: bytes)
     }
 
-    // SP78: signed fixed-point, 1 sign + 7 integer + 8 fractional bits
-    private func sp78(_ d: SMCKeyData) -> Double? {
-        let b0 = d.bytes.0, b1 = d.bytes.1
-        let v = Double(Int16(bitPattern: UInt16(b0) << 8 | UInt16(b1))) / 256.0
-        guard v > 0, v < 150 else { return nil }
-        return v
+    private func temperature(_ keys: [String]) -> Double? {
+        for key in keys {
+            if let reading = readKey(key) {
+                if let t = reading.temperature { return t }
+                retryAfter[fourCC(key)] = ProcessInfo.processInfo.systemUptime + 60
+            }
+        }
+        return nil
     }
 
     func cpuTemperature() -> Double? {
-        // Apple Silicon (M-series) keys, then Intel fallback
-        for key in ["Tp09", "Tp0T", "Tp01", "Tp05", "Tp0D", "Tp0b", "Tp0A", "Tp0B", "Tp0C",
-                    "TC0D", "TC0E", "TC0F", "TC0P", "TC0H"] {
-            if let d = readKey(key), let t = sp78(d) { return t }
-        }
-        return nil
+        temperature(["Tp09", "Tp0T", "Tp01", "Tp05", "Tp0D", "Tp0b", "Tp0A", "Tp0B", "Tp0C",
+                     "TC0D", "TC0E", "TC0F", "TC0P", "TC0H"])
     }
 
     func gpuTemperature() -> Double? {
-        // Apple Silicon (M-series) keys, then Intel fallback
-        for key in ["Tg05", "Tg0D", "Tg0L", "Tg0T", "Tg0b",
-                    "TG0D", "TG0P", "TG0H"] {
-            if let d = readKey(key), let t = sp78(d) { return t }
-        }
-        return nil
+        temperature(["Tg05", "Tg0D", "Tg0L", "Tg0T", "Tg0b", "TG0D", "TG0P", "TG0H"])
     }
 
     func batteryTemperature() -> Double? {
-        for key in ["TB0T", "TB1T", "TB2T", "TB3T"] {
-            if let d = readKey(key), let t = sp78(d) { return t }
-        }
-        return nil
-    }
-
-    // FPE2: unsigned fixed-point 14 integer + 2 fractional bits
-    private func fpe2(_ d: SMCKeyData) -> Double? {
-        let b0 = d.bytes.0, b1 = d.bytes.1
-        let v = Double(UInt16(b0) << 8 | UInt16(b1)) / 4.0
-        guard v > 0, v < 20000 else { return nil }
-        return v
+        temperature(["TB0T", "TB1T", "TB2T", "TB3T"])
     }
 
     func fanSpeed(index: Int) -> Double? {
-        let key = String(format: "F%dAc", index)
-        if let d = readKey(key) { return fpe2(d) }
-        return nil
+        readKey(String(format: "F%dAc", index))?.rpm
     }
 
     func fanMaxSpeed(index: Int) -> Double? {
-        let key = String(format: "F%dMx", index)
-        if let d = readKey(key) { return fpe2(d) }
-        return nil
-    }
-
-    func fanCount() -> Int {
-        for key in ["FNum"] {
-            if let d = readKey(key) { return Int(d.bytes.0) }
-        }
-        return 0
+        if let cached = fanMaxSpeedCache[index] { return cached }
+        guard let value = readKey(String(format: "F%dMx", index))?.rpm else { return nil }
+        if value > 0 { fanMaxSpeedCache[index] = value }
+        return value
     }
 }

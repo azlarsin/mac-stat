@@ -1,4 +1,6 @@
 import Foundation
+import IOKit.pwr_mgt
+import notify
 
 /// The app runs as a native arm64 process on Apple Silicon. On that platform
 /// macOS commonly does not publish CPU_Speed_Limit, but does expose thermal
@@ -11,9 +13,6 @@ let isAppleSilicon: Bool = {
 #endif
 }()
 
-// Parses `pmset -g therm` when macOS exposes a CPU speed limit percentage.
-// Apple Silicon commonly omits that percentage, so use its public thermal
-// pressure API to provide a meaningful performance status without sudo.
 enum ThermalPressure: Equatable {
     case nominal
     case fair
@@ -35,8 +34,7 @@ enum ThermalPressure: Equatable {
 }
 
 struct ThermInfo {
-    var cpuSpeedLimit: Int?    // percent from pmset (100 = not throttled)
-    var schedulerLimit: Int?
+    var cpuSpeedLimit: Int?
     var availableCPUs: Int?
     var thermalPressure: ThermalPressure = .nominal
     var isLowPowerModeEnabled = false
@@ -54,47 +52,35 @@ func readThermInfo() -> ThermInfo {
     }
     info.isLowPowerModeEnabled = processInfo.isLowPowerModeEnabled
 
-    guard let output = runCommand("/usr/bin/pmset", args: ["-g", "therm"]) else { return info }
-
-    for line in output.components(separatedBy: .newlines) {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        if trimmed.hasPrefix("CPU_Speed_Limit"), let v = parseValue(trimmed) {
-            info.cpuSpeedLimit = v
-        } else if trimmed.hasPrefix("Scheduler_Limit"), let v = parseValue(trimmed) {
-            info.schedulerLimit = v
-        } else if trimmed.hasPrefix("Available_CPUs"), let v = parseValue(trimmed) {
-            info.availableCPUs = v
-        }
+    // Power limits are optional on Apple Silicon. Reading them in-process
+    // also preserves numeric speed limits on Macs that publish them.
+    var raw: Unmanaged<CFDictionary>?
+    if IOPMCopyCPUPowerStatus(&raw) == kIOReturnSuccess,
+       let status = raw?.takeRetainedValue() as? [String: Any] {
+        info.cpuSpeedLimit = status[kIOPMCPUPowerLimitProcessorSpeedKey] as? Int
+        info.availableCPUs = status[kIOPMCPUPowerLimitProcessorCountKey] as? Int
     }
     return info
 }
 
-private func parseValue(_ line: String) -> Int? {
-    let parts = line.components(separatedBy: "=")
-    guard parts.count == 2 else { return nil }
-    return Int(parts[1].trimmingCharacters(in: .whitespaces))
-}
+final class ThermalObserver {
+    private var observers: [NSObjectProtocol] = []
+    private var powerToken: Int32?
 
-func runCommand(_ path: String, args: [String]) -> String? {
-    let proc = Process()
-    proc.executableURL = URL(fileURLWithPath: path)
-    proc.arguments = args
-    let pipe = Pipe()
-    proc.standardOutput = pipe
-    proc.standardError = Pipe()
-    do {
-        try proc.run()
-        proc.waitUntilExit()
-    } catch { return nil }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    return String(data: data, encoding: .utf8)
-}
+    init(onChange: @escaping () -> Void) {
+        for name in [ProcessInfo.thermalStateDidChangeNotification,
+                     Notification.Name.NSProcessInfoPowerStateDidChange] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil,
+                                                                     queue: .main) { _ in onChange() })
+        }
+        var token: Int32 = 0
+        if notify_register_dispatch(kIOPMCPUPowerNotificationKey, &token, .main, { _ in onChange() }) == NOTIFY_STATUS_OK {
+            powerToken = token
+        }
+    }
 
-// Nominal CPU frequency via sysctl (not real-time, just for reference)
-func nominalCPUFreqGHz() -> Double? {
-    var freq: Int64 = 0
-    var size = MemoryLayout<Int64>.size
-    let r = sysctlbyname("hw.cpufrequency", &freq, &size, nil, 0)
-    guard r == 0, freq > 0 else { return nil }
-    return Double(freq) / 1_000_000_000.0
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        if let powerToken { notify_cancel(powerToken) }
+    }
 }

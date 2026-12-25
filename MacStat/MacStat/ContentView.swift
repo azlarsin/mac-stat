@@ -49,24 +49,18 @@ struct ContentView: View {
     private var displayedPopoverItems: [PopoverItem] {
         settings.visiblePopoverItems.filter { item in
             switch item {
-            case .cpuTemp, .gpuTemp, .batteryTemp, .cpuThrottle:
+            case .cpuTemp, .gpuTemp, .batteryTemp, .cpuThrottle, .cpuUsage, .network, .diskIO:
                 return true
-            case .cpuUsage:
-                return model.cpuUsage != nil
             case .memory:
                 return model.memory != nil
             case .fanSpeed:
                 return !model.fanSpeeds.isEmpty
-            case .network:
-                return model.network != nil
             case .disk:
                 return model.disk != nil
             case .battery:
                 return model.battery != nil
-            case .diskIO:
-                return model.diskIO != nil
             case .batteryChargeRate:
-                return model.battery?.chargingWatts != nil
+                return model.chargingWatts != nil
             }
         }
     }
@@ -102,7 +96,9 @@ struct ContentView: View {
             .help("Clean Files")
 
             Button(action: {
-                editSession = showSettings ? nil : SettingsEditSession(settings: settings)
+                let openSettings = !showSettings
+                editSession = openSettings ? SettingsEditSession(settings: settings) : nil
+                model.panel = openSettings ? .settings : .stats
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                     NotificationCenter.default.post(name: .macStatResizePopover, object: nil)
                 }
@@ -145,6 +141,9 @@ struct ContentView: View {
                 row("Usage", String(format: "%.1f%%", u.totalPercent),
                     color: u.totalPercent > 80 ? .orange : .primary)
                 row("User / Sys", String(format: "%.0f%% / %.0f%%", u.userPercent, u.systemPercent))
+            } else {
+                row("Usage", "—")
+                row("User / Sys", "—")
             }
         case .cpuThrottle:
             if let lim = model.cpuSpeedLimit {
@@ -171,10 +170,8 @@ struct ContentView: View {
         case .fanSpeed:
             fanRows
         case .network:
-            if let net = model.network {
-                row("↓ Download", formatBytes(net.rxBytesPerSec))
-                row("↑ Upload",   formatBytes(net.txBytesPerSec))
-            }
+            row("↓ Download", model.network.map { formatBytes($0.rxBytesPerSec) } ?? "—")
+            row("↑ Upload", model.network.map { formatBytes($0.txBytesPerSec) } ?? "—")
         case .disk:
             if let disk = model.disk {
                 row("Used", String(format: "%.0f / %.0f GB", disk.usedGB, disk.totalGB),
@@ -187,12 +184,10 @@ struct ContentView: View {
                     color: bat.percent < 20 ? .orange : .primary)
             }
         case .diskIO:
-            if let io = model.diskIO {
-                row("Disk Read",  formatBytes(io.readBytesPerSec))
-                row("Disk Write", formatBytes(io.writeBytesPerSec))
-            }
+            row("Disk Read", model.diskIO.map { formatBytes($0.readBytesPerSec) } ?? "—")
+            row("Disk Write", model.diskIO.map { formatBytes($0.writeBytesPerSec) } ?? "—")
         case .batteryChargeRate:
-            if let watts = model.battery?.chargingWatts {
+            if let watts = model.chargingWatts {
                 row("Charge Speed", String(format: "%.1f W", watts))
             }
         }
